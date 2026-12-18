@@ -1,9 +1,9 @@
 // ============================================================================
-// NEXORA-CONDOMINIOS - MÓDULO CONTABLE MULTI-CONDOMINIO
-// - Portada comercial neutra + soporte + asistente flotante
-// - Solo 2021 reservado para matrices; demás años vacíos para registro
-// - Importación de Matrices (2021) con validación estricta y vista previa
-// - Plan de cuentas extensible, CxC, CxP, Cuadre Banco y Balance/PDF
+// NEXORA-CONDOMINIOS - MÓDULO CONTABLE MULTI-CONDOMINIO Y MULTI-AÑO
+// - Selector de Año Fiscal GLOBAL en la barra superior
+// - Cada año muestra solo sus propios datos (sin inflar CxC en años vacíos)
+// - Importar Matrices habilitado para CUALQUIER año fiscal
+// - Balance y Anexos completo + Informe de Actividades + Impresión PDF
 // ============================================================================
 
 const PROJECT_SLUG = "nexora-condominios";
@@ -26,7 +26,7 @@ const state = {
   activeLicense: null,
   activeModule: "dashboard",
   activeAdminView: "licenses",
-  fiscalYear: 2021,
+  fiscalYear: 2026,
   reportTab: "consolidado",
   accounts: [],
   units: [],
@@ -35,6 +35,7 @@ const state = {
   adminLicenses: [],
   bankStatementEnding: null,
   importType: "transactions",
+  importYear: 2021,
   importPreview: { valid: [], errors: [], totalDebit: 0, totalCredit: 0 },
   lastActivityAt: Date.now()
 };
@@ -123,6 +124,11 @@ function showLandingView() {
   document.getElementById("landingPage")?.classList.remove("hidden");
 }
 
+function syncGlobalYearSelect() {
+  const sel = document.getElementById("globalFiscalYearSelect");
+  if (sel) sel.value = String(state.fiscalYear);
+}
+
 function renderAppShell() {
   closeAuthModal();
   document.getElementById("landingPage")?.classList.add("hidden");
@@ -133,6 +139,7 @@ function renderAppShell() {
   document.getElementById("clientNav")?.classList.toggle("hidden", isAdmin);
   document.getElementById("adminSidebarSection")?.classList.toggle("hidden", !isAdmin);
   document.getElementById("adminTopCounters")?.classList.toggle("hidden", !isAdmin);
+  syncGlobalYearSelect();
 }
 
 function openSupportFormInNewTab() {
@@ -183,6 +190,12 @@ function initLandingAndAuthEvents() {
   document.querySelectorAll("[data-auth-tab]").forEach((btn) => btn.addEventListener("click", () => switchAuthTab(btn.dataset.authTab)));
   document.querySelectorAll("[data-whatsapp-msg]").forEach((btn) => {
     btn.addEventListener("click", () => window.open(`https://wa.me/${WHATSAPP_PHONE}?text=${encodeURIComponent(btn.dataset.whatsappMsg)}`, "_blank"));
+  });
+
+  document.getElementById("globalFiscalYearSelect")?.addEventListener("change", (e) => {
+    state.fiscalYear = Number(e.target.value);
+    state.bankStatementEnding = null;
+    renderClientModule();
   });
 
   document.getElementById("loginForm")?.addEventListener("submit", async (e) => {
@@ -253,6 +266,7 @@ async function bootstrapSession() {
   if (state.activeWorkspaceId) selector.value = state.activeWorkspaceId;
   selector.onchange = async () => {
     state.activeWorkspaceId = selector.value;
+    state.bankStatementEnding = null;
     state.importPreview = { valid: [], errors: [], totalDebit: 0, totalCredit: 0 };
     await loadWorkspaceData();
     renderClientModule();
@@ -289,29 +303,10 @@ async function loadWorkspaceData() {
     banner.classList.remove("hidden");
     banner.innerHTML = expired
       ? `Licencia/demo vencida (${expDate.toLocaleDateString()}). Contacta por <a href="https://wa.me/${WHATSAPP_PHONE}" target="_blank">WhatsApp</a>.`
-      : `Cuenta activa hasta <strong>${expDate.toLocaleString()}</strong> · Solo <strong>2021</strong> admite matrices históricas; los demás años inician vacíos.`;
+      : `Cuenta activa hasta <strong>${expDate.toLocaleString()}</strong> · Año fiscal activo: <strong>${state.fiscalYear}</strong> (cámbialo arriba para cuadrar todos los módulos).`;
   }
 }
 
-function yearSelectorHTML() {
-  const years = [2020, 2021, 2022, 2023, 2024, 2025, 2026];
-  return `<label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;">Año Fiscal:
-    <select id="fiscalYearSelect" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:7px;">
-      ${years.map((y) => `<option value="${y}" ${Number(state.fiscalYear) === y ? "selected" : ""}>${y}</option>`).join("")}
-    </select>
-  </label>`;
-}
-
-function bindYearSelector() {
-  document.getElementById("fiscalYearSelect")?.addEventListener("change", (e) => {
-    state.fiscalYear = Number(e.target.value);
-    renderClientModule();
-  });
-}
-
-// ============================================================================
-// PARSER Y VALIDADOR DE MATRICES (SOLO 2021)
-// ============================================================================
 function parseCSVRows(text) {
   const sep = text.includes(";") && !text.includes(",") ? ";" : ",";
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -326,7 +321,7 @@ function parseCSVRows(text) {
   return { headers, rows };
 }
 
-function validateAndBuildImportPreview(csvText, type) {
+function validateAndBuildImportPreview(csvText, type, targetYear) {
   const { rows } = parseCSVRows(csvText);
   const valid = [];
   const errors = [];
@@ -341,17 +336,13 @@ function validateAndBuildImportPreview(csvText, type) {
 
   rows.forEach((r) => {
     if (type === "transactions") {
-      const yearVal = Number(r["AÑO"] || r["ANO"] || (r["FECHA"] || "").slice(0, 4));
-      if (yearVal !== 2021) {
-        errors.push(`Línea ${r._line}: año ${yearVal || "vacío"} rechazado (solo se permite 2021).`);
-        return;
-      }
-      const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(r["FECHA"] || "") ? r["FECHA"] : "2021-01-15";
+      const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(r["FECHA"] || "") ? r["FECHA"] : `${targetYear}-01-15`;
+      const rowYear = Number(r["AÑO"] || r["ANO"] || dateStr.slice(0, 4) || targetYear);
       const dt = new Date(`${dateStr}T12:00:00`);
       const debit = Number(String(r["DEBITO"] || "0").replace(/[^0-9.-]/g, "")) || 0;
       const credit = Number(String(r["CREDITO"] || "0").replace(/[^0-9.-]/g, "")) || 0;
       const category = (r["CATEGORIA"] || (credit > 0 ? "INGRESOS" : "GASTOS")).toUpperCase();
-      const concept = (r["CONCEPTO"] || r["DETALLE"] || "MOVIMIENTO 2021").trim();
+      const concept = (r["CONCEPTO"] || r["DETALLE"] || `MOVIMIENTO ${rowYear}`).trim();
       if (debit === 0 && credit === 0) {
         errors.push(`Línea ${r._line}: débito y crédito en 0.00.`);
         return;
@@ -363,7 +354,7 @@ function validateAndBuildImportPreview(csvText, type) {
         created_by: state.user.id,
         tx_date: dateStr,
         month_label: months[dt.getMonth()] || "ENERO",
-        fiscal_year: 2021,
+        fiscal_year: rowYear,
         category,
         concept,
         detail: (r["DETALLE"] || "").trim(),
@@ -383,7 +374,7 @@ function validateAndBuildImportPreview(csvText, type) {
         unit_code: unitCode,
         owner_name: ownerName,
         monthly_fee: Number(String(r["CUOTA"] || r["MONTHLY_FEE"] || "0").replace(/[^0-9.-]/g, "")) || 0,
-        opening_receivable: Number(String(r["SALDO_INICIAL_2021"] || r["OPENING"] || "0").replace(/[^0-9.-]/g, "")) || 0
+        opening_receivable: Number(String(r["SALDO_INICIAL"] || r["SALDO_INICIAL_2021"] || r["OPENING"] || "0").replace(/[^0-9.-]/g, "")) || 0
       });
     } else if (type === "accounts") {
       const code = (r["CODIGO"] || r["CODE"] || "").trim();
@@ -405,15 +396,15 @@ function validateAndBuildImportPreview(csvText, type) {
   return { valid, errors, totalDebit, totalCredit };
 }
 
-function downloadTemplateCSV(type) {
+function downloadTemplateCSV(type, targetYear) {
   let content = "";
-  let filename = "plantilla_2021.csv";
+  let filename = `plantilla_${targetYear}.csv`;
   if (type === "transactions") {
-    filename = "matriz_ingresos_gastos_2021.csv";
-    content = "FECHA,AÑO,CATEGORIA,CONCEPTO,DETALLE,CUENTA,DEBITO,CREDITO\n2021-01-15,2021,INGRESOS,PAGO ALICUOTA,Depto 101,1.1.02 - CXC,0.00,66.88\n2021-01-20,2021,GASTOS,ENERGIA ELECTRICA,Planilla Enero,5.1.02 - LUZ,420.50,0.00";
+    filename = `matriz_ingresos_gastos_${targetYear}.csv`;
+    content = `FECHA,AÑO,CATEGORIA,CONCEPTO,DETALLE,CUENTA,DEBITO,CREDITO\n${targetYear}-01-15,${targetYear},INGRESOS,PAGO ALICUOTA,Depto 101,1.1.02 - CXC,0.00,66.88\n${targetYear}-01-20,${targetYear},GASTOS,ENERGIA ELECTRICA,Planilla Enero,5.1.02 - LUZ,420.50,0.00`;
   } else if (type === "units") {
-    filename = "matriz_unidades_2021.csv";
-    content = "UNIDAD,COPROPIETARIO,CUOTA,SALDO_INICIAL_2021\nDepto 101,Juan Perez,66.88,0.00\nDepto 102,Maria Lopez,66.88,133.76";
+    filename = `matriz_unidades_${targetYear}.csv`;
+    content = "UNIDAD,COPROPIETARIO,CUOTA,SALDO_INICIAL\nDepto 101,Juan Perez,66.88,0.00\nDepto 102,Maria Lopez,66.88,133.76";
   } else {
     filename = "plan_cuentas_condominio.csv";
     content = "CODIGO,NOMBRE,TIPO,NATURALEZA\n5.1.04.06.09,MANTENIMIENTO GIMNASIO,gasto,deudora";
@@ -425,34 +416,41 @@ function downloadTemplateCSV(type) {
   a.click();
 }
 
-function renderClientModule() {
-  const container = document.getElementById("moduleContent");
+function computeFinancials() {
   const ws = state.workspaces.find((w) => w.id === state.activeWorkspaceId);
   const yearTx = getYearTransactions();
-  const is2021 = Number(state.fiscalYear) === 2021;
+  const hasOpening = Number(state.fiscalYear) === 2021;
 
-  const openingBank = is2021 ? Number(ws?.opening_bank_balance || 0) : 0;
+  const openingBank = hasOpening ? Number(ws?.opening_bank_balance || 0) : 0;
   const totalCredits = yearTx.reduce((a, t) => a + Number(t.credit || 0), 0);
   const totalDebits = yearTx.reduce((a, t) => a + Number(t.debit || 0), 0);
   const currentBankBalance = openingBank + totalCredits - totalDebits;
 
-  const yearPayables = state.payables.filter((p) => Number(p.year || 2021) === Number(state.fiscalYear) && p.status !== "pagada");
+  const yearPayables = state.payables.filter((p) => Number(p.year || state.fiscalYear) === Number(state.fiscalYear) && p.status !== "pagada");
   const totalPayables = yearPayables.reduce((a, p) => a + Number(p.amount || 0), 0);
 
+  // NO multiplicar cuota * 12 automáticamente en años vacíos o con pocos movimientos de prueba
   const cxcRows = state.units.map((u) => {
-    const opening = is2021 ? Number(u.opening_receivable || 0) : 0;
-    const annualCharge = yearTx.length > 0 ? Number(u.monthly_fee || 0) * 12 : 0;
+    const opening = hasOpening ? Number(u.opening_receivable || 0) : 0;
     const payments = yearTx
       .filter((t) => t.category === "INGRESOS" && (t.detail || "").toUpperCase().includes(u.unit_code.toUpperCase()))
       .reduce((a, t) => a + Number(t.credit || 0), 0);
-    const balance = opening + annualCharge - payments;
-    return { ...u, opening, annualCharge, payments, balance };
+    const balance = opening - payments;
+    return { ...u, opening, annualCharge: 0, payments, balance: balance > 0 ? balance : 0 };
   });
   const totalReceivables = cxcRows.reduce((a, r) => a + r.balance, 0);
 
+  return { ws, yearTx, openingBank, totalCredits, totalDebits, currentBankBalance, yearPayables, totalPayables, cxcRows, totalReceivables };
+}
+
+function renderClientModule() {
+  syncGlobalYearSelect();
+  const container = document.getElementById("moduleContent");
+  const { ws, yearTx, openingBank, totalCredits, totalDebits, currentBankBalance, yearPayables, totalPayables, cxcRows, totalReceivables } = computeFinancials();
+
   if (state.activeModule === "dashboard") {
     container.innerHTML = `
-      <div class="page-header"><h2>Resumen Contable · ${ws?.name || "Condominio"}</h2>${yearSelectorHTML()}</div>
+      <div class="page-header"><h2>Resumen Contable · ${ws?.name || "Condominio"} (${state.fiscalYear})</h2></div>
       <div class="kpi-grid">
         <div class="kpi-card"><div class="kpi-label">Saldo Banco Inicial (${state.fiscalYear})</div><div class="kpi-value">${fmtMoney(openingBank)}</div></div>
         <div class="kpi-card"><div class="kpi-label">Ingresos ${state.fiscalYear}</div><div class="kpi-value">${fmtMoney(totalCredits)}</div></div>
@@ -464,24 +462,29 @@ function renderClientModule() {
       <div class="panel-box">
         <h3>Movimientos del Año ${state.fiscalYear} (${yearTx.length} registros)</h3>
         <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Concepto</th><th>Detalle</th><th>Categoría</th><th class="num">Débito</th><th class="num">Crédito</th></tr></thead><tbody>
-          ${yearTx.slice(0, 20).map((t) => `<tr><td>${t.tx_date}</td><td>${t.concept}</td><td>${t.detail || ""}</td><td>${t.category}</td><td class="num">${fmtMoney(t.debit)}</td><td class="num">${fmtMoney(t.credit)}</td></tr>`).join("") || `<tr><td colspan="6">Año ${state.fiscalYear} sin registros. Listo para ingresar datos.</td></tr>`}
+          ${yearTx.slice(0, 25).map((t) => `<tr><td>${t.tx_date}</td><td>${t.concept}</td><td>${t.detail || ""}</td><td>${t.category}</td><td class="num">${fmtMoney(t.debit)}</td><td class="num">${fmtMoney(t.credit)}</td></tr>`).join("") || `<tr><td colspan="6">Año ${state.fiscalYear} en $0.00 (sin movimientos).</td></tr>`}
         </tbody></table></div>
       </div>`;
-    bindYearSelector();
     return;
   }
 
-  if (state.activeModule === "import2021") {
+  if (state.activeModule === "importMatrices") {
     const prev = state.importPreview;
+    const years = [2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027, 2028];
     container.innerHTML = `
-      <div class="page-header"><h2>Importación de Matrices (Solo Año 2021) · ${ws?.name || "Condominio"}</h2></div>
+      <div class="page-header"><h2>Importar Matrices · ${ws?.name || "Condominio"}</h2></div>
       <div class="panel-box">
         <div class="form-grid">
           <label>Tipo de Matriz
             <select id="importTypeSelect">
-              <option value="transactions" ${state.importType === "transactions" ? "selected" : ""}>Ingresos y Gastos 2021 (CSV)</option>
-              <option value="units" ${state.importType === "units" ? "selected" : ""}>Unidades y Saldos Iniciales 2021 (CSV)</option>
+              <option value="transactions" ${state.importType === "transactions" ? "selected" : ""}>Ingresos y Gastos (CSV)</option>
+              <option value="units" ${state.importType === "units" ? "selected" : ""}>Unidades y Saldos Iniciales (CSV)</option>
               <option value="accounts" ${state.importType === "accounts" ? "selected" : ""}>Plan de Cuentas (CSV)</option>
+            </select>
+          </label>
+          <label>Año por defecto (si no viene en el CSV)
+            <select id="importYearSelect">
+              ${years.map((y) => `<option value="${y}" ${Number(state.importYear) === y ? "selected" : ""}>${y}</option>`).join("")}
             </select>
           </label>
           <label>Archivo CSV <input type="file" id="importFileInput" accept=".csv,.txt" /></label>
@@ -493,26 +496,23 @@ function renderClientModule() {
           <textarea id="importCsvText" rows="5" style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-family:monospace;"></textarea>
         </label>
       </div>
-
       <div class="kpi-grid">
         <div class="kpi-card"><div class="kpi-label">Filas Válidas</div><div class="kpi-value">${prev.valid.length}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Errores / Rechazadas</div><div class="kpi-value">${prev.errors.length}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Errores</div><div class="kpi-value">${prev.errors.length}</div></div>
         <div class="kpi-card"><div class="kpi-label">Suma Débitos (CSV)</div><div class="kpi-value">${fmtMoney(prev.totalDebit)}</div></div>
         <div class="kpi-card"><div class="kpi-label">Suma Créditos (CSV)</div><div class="kpi-value">${fmtMoney(prev.totalCredit)}</div></div>
       </div>
-
-      ${prev.errors.length ? `<div class="status-msg status-err"><strong>Observaciones de validación:</strong><br>${prev.errors.slice(0, 15).join("<br>")}</div>` : ""}
-
+      ${prev.errors.length ? `<div class="status-msg status-err"><strong>Observaciones:</strong><br>${prev.errors.slice(0, 15).join("<br>")}</div>` : ""}
       <div class="panel-box" style="margin-top:14px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <h3 style="margin:0;">Vista Previa antes de Guardar (${prev.valid.length} filas)</h3>
+          <h3 style="margin:0;">Vista Previa (${prev.valid.length} filas)</h3>
           <button type="button" class="btn btn-success" id="commitImportBtn" ${prev.valid.length ? "" : "disabled"}>Guardar en Supabase</button>
         </div>
         <div class="table-wrap"><table><thead><tr>${
           state.importType === "transactions"
             ? "<th>Fecha</th><th>Año</th><th>Categoría</th><th>Concepto</th><th class='num'>Débito</th><th class='num'>Crédito</th>"
             : state.importType === "units"
-              ? "<th>Unidad</th><th>Copropietario</th><th class='num'>Cuota</th><th class='num'>Saldo Inicial 2021</th>"
+              ? "<th>Unidad</th><th>Copropietario</th><th class='num'>Cuota</th><th class='num'>Saldo Inicial</th>"
               : "<th>Código</th><th>Nombre</th><th>Tipo</th><th>Naturaleza</th>"
         }</tr></thead><tbody>
           ${prev.valid.slice(0, 20).map((r) => state.importType === "transactions"
@@ -530,18 +530,21 @@ function renderClientModule() {
       state.importPreview = { valid: [], errors: [], totalDebit: 0, totalCredit: 0 };
       renderClientModule();
     });
-    document.getElementById("downloadTplBtn")?.addEventListener("click", () => downloadTemplateCSV(state.importType));
+    document.getElementById("importYearSelect")?.addEventListener("change", (e) => {
+      state.importYear = Number(e.target.value);
+    });
+    document.getElementById("downloadTplBtn")?.addEventListener("click", () => downloadTemplateCSV(state.importType, state.importYear));
     document.getElementById("importFileInput")?.addEventListener("change", async (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
       const text = await f.text();
       document.getElementById("importCsvText").value = text;
-      state.importPreview = validateAndBuildImportPreview(text, state.importType);
+      state.importPreview = validateAndBuildImportPreview(text, state.importType, state.importYear);
       renderClientModule();
     });
     document.getElementById("validateImportBtn")?.addEventListener("click", () => {
       const text = document.getElementById("importCsvText")?.value || "";
-      state.importPreview = validateAndBuildImportPreview(text, state.importType);
+      state.importPreview = validateAndBuildImportPreview(text, state.importType, state.importYear);
       renderClientModule();
     });
     document.getElementById("commitImportBtn")?.addEventListener("click", async () => {
@@ -608,7 +611,7 @@ function renderClientModule() {
           <label>Unidad <input type="text" id="unitCode" required placeholder="Ej. Depto 101" /></label>
           <label>Copropietario <input type="text" id="unitOwner" required placeholder="Nombre completo" /></label>
           <label>Cuota Mensual <input type="number" step="0.01" id="unitFee" required value="0.00" /></label>
-          <label>Saldo Inicial 2021 <input type="number" step="0.01" id="unitOpening" value="0.00" /></label>
+          <label>Saldo Inicial <input type="number" step="0.01" id="unitOpening" value="0.00" /></label>
           <button type="submit" class="btn btn-success">Agregar Unidad</button>
         </form>
       </div>
@@ -633,7 +636,7 @@ function renderClientModule() {
 
   if (state.activeModule === "transactions") {
     container.innerHTML = `
-      <div class="page-header"><h2>Ingresos y Gastos · ${ws?.name || "Condominio"}</h2>${yearSelectorHTML()}</div>
+      <div class="page-header"><h2>Ingresos y Gastos · ${ws?.name || "Condominio"} (${state.fiscalYear})</h2></div>
       <div class="panel-box">
         <form id="txForm" class="form-grid">
           <label>Fecha <input type="date" id="txDate" required value="${state.fiscalYear}-01-10" /></label>
@@ -650,7 +653,6 @@ function renderClientModule() {
       <div class="panel-box"><div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Categoría</th><th>Concepto</th><th>Detalle</th><th>Cuenta</th><th class="num">Débito</th><th class="num">Crédito</th></tr></thead><tbody>
         ${yearTx.map((t) => `<tr><td>${t.tx_date}</td><td>${t.category}</td><td>${t.concept}</td><td>${t.detail || ""}</td><td>${t.account_label || ""}</td><td class="num">${fmtMoney(t.debit)}</td><td class="num">${fmtMoney(t.credit)}</td></tr>`).join("") || `<tr><td colspan="7">Sin movimientos en ${state.fiscalYear}.</td></tr>`}
       </tbody></table></div></div>`;
-    bindYearSelector();
     document.getElementById("txForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const txDate = document.getElementById("txDate").value;
@@ -676,24 +678,23 @@ function renderClientModule() {
   if (state.activeModule === "receivables") {
     const moraCount = cxcRows.filter((r) => r.balance > r.monthly_fee * 3).length;
     container.innerHTML = `
-      <div class="page-header"><h2>Cartera y Cuentas por Cobrar · ${ws?.name || "Condominio"}</h2>${yearSelectorHTML()}</div>
+      <div class="page-header"><h2>Cartera y Cuentas por Cobrar · ${ws?.name || "Condominio"} (${state.fiscalYear})</h2></div>
       <div class="kpi-grid">
         <div class="kpi-card"><div class="kpi-label">Total Cartera / CxC</div><div class="kpi-value">${fmtMoney(totalReceivables)}</div></div>
         <div class="kpi-card"><div class="kpi-label">Unidades en Mora (&gt;3 cuotas)</div><div class="kpi-value">${moraCount}</div></div>
       </div>
-      <div class="panel-box"><div class="table-wrap"><table><thead><tr><th>Unidad</th><th>Copropietario</th><th class="num">Saldo Inicial</th><th class="num">Cargos Año</th><th class="num">Pagos</th><th class="num">Saldo Final</th><th>Cobro</th></tr></thead><tbody>
+      <div class="panel-box"><div class="table-wrap"><table><thead><tr><th>Unidad</th><th>Copropietario</th><th class="num">Saldo Inicial</th><th class="num">Pagos ${state.fiscalYear}</th><th class="num">Saldo Final</th><th>Cobro</th></tr></thead><tbody>
         ${cxcRows.map((r) => {
           const wa = encodeURIComponent(`Estimado(a) ${r.owner_name} (${r.unit_code}), su saldo pendiente en ${ws?.name || "el condominio"} es ${fmtMoney(r.balance)}.`);
-          return `<tr><td><strong>${r.unit_code}</strong></td><td>${r.owner_name}</td><td class="num">${fmtMoney(r.opening)}</td><td class="num">${fmtMoney(r.annualCharge)}</td><td class="num">${fmtMoney(r.payments)}</td><td class="num"><strong>${fmtMoney(r.balance)}</strong></td><td><a class="btn btn-success" style="padding:4px 8px;font-size:11px;" href="https://wa.me/?text=${wa}" target="_blank">WA</a></td></tr>`;
-        }).join("") || `<tr><td colspan="7">Sin cartera registrada en ${state.fiscalYear}.</td></tr>`}
+          return `<tr><td><strong>${r.unit_code}</strong></td><td>${r.owner_name}</td><td class="num">${fmtMoney(r.opening)}</td><td class="num">${fmtMoney(r.payments)}</td><td class="num"><strong>${fmtMoney(r.balance)}</strong></td><td><a class="btn btn-success" style="padding:4px 8px;font-size:11px;" href="https://wa.me/?text=${wa}" target="_blank">WA</a></td></tr>`;
+        }).join("") || `<tr><td colspan="6">Sin cartera registrada en ${state.fiscalYear}.</td></tr>`}
       </tbody></table></div></div>`;
-    bindYearSelector();
     return;
   }
 
   if (state.activeModule === "payables") {
     container.innerHTML = `
-      <div class="page-header"><h2>Cuentas por Pagar (Proveedores y Reembolsos) · ${ws?.name || "Condominio"}</h2>${yearSelectorHTML()}</div>
+      <div class="page-header"><h2>Cuentas por Pagar (Proveedores y Reembolsos) · ${ws?.name || "Condominio"} (${state.fiscalYear})</h2></div>
       <div class="kpi-grid">
         <div class="kpi-card"><div class="kpi-label">Total Adeudo Pendiente ${state.fiscalYear}</div><div class="kpi-value">${fmtMoney(totalPayables)}</div></div>
       </div>
@@ -709,12 +710,11 @@ function renderClientModule() {
         </form>
       </div>
       <div class="panel-box"><div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Proveedor / Empleado</th><th>Rubro</th><th>Factura</th><th>Detalle</th><th class="num">Valor</th><th>Estado</th><th>Acción</th></tr></thead><tbody>
-        ${state.payables.filter((p) => Number(p.year || 2021) === Number(state.fiscalYear)).map((p) => `
+        ${state.payables.filter((p) => Number(p.year || state.fiscalYear) === Number(state.fiscalYear)).map((p) => `
           <tr><td>${p.date}</td><td><strong>${p.vendor}</strong></td><td>${p.rubro}</td><td>${p.invoice || ""}</td><td>${p.detail || ""}</td><td class="num">${fmtMoney(p.amount)}</td><td>${p.status}</td>
           <td>${p.status !== "pagada" ? `<button type="button" class="btn btn-success" style="padding:4px 8px;font-size:11px;" data-pay-cxp="${p.id}">Marcar Pagada</button>` : "✓"}</td></tr>
         `).join("") || `<tr><td colspan="8">Sin cuentas por pagar en ${state.fiscalYear}.</td></tr>`}
       </tbody></table></div></div>`;
-    bindYearSelector();
     document.getElementById("cxpForm")?.addEventListener("submit", (e) => {
       e.preventDefault();
       const dateVal = document.getElementById("cxpDate").value;
@@ -744,7 +744,7 @@ function renderClientModule() {
     const stmt = state.bankStatementEnding !== null ? state.bankStatementEnding : currentBankBalance;
     const diff = stmt - currentBankBalance;
     container.innerHTML = `
-      <div class="page-header"><h2>Cuadre Bancario · ${ws?.name || "Condominio"}</h2>${yearSelectorHTML()}</div>
+      <div class="page-header"><h2>Cuadre Bancario · ${ws?.name || "Condominio"} (${state.fiscalYear})</h2></div>
       <div class="kpi-grid">
         <div class="kpi-card"><div class="kpi-label">Saldo Inicial</div><div class="kpi-value">${fmtMoney(openingBank)}</div></div>
         <div class="kpi-card"><div class="kpi-label">(+) Ingresos</div><div class="kpi-value">${fmtMoney(totalCredits)}</div></div>
@@ -758,7 +758,6 @@ function renderClientModule() {
           <div><strong>Diferencia:</strong> <span style="font-size:18px;font-weight:800;color:${Math.abs(diff) <= 0.01 ? "#15803d" : "#b91c1c"};">${fmtMoney(diff)} ${Math.abs(diff) <= 0.01 ? "✓ Cuadrado" : ""}</span></div>
         </div>
       </div>`;
-    bindYearSelector();
     document.getElementById("calcReconBtn")?.addEventListener("click", () => {
       state.bankStatementEnding = parseFloat(document.getElementById("bankStmtInput").value || "0");
       renderClientModule();
@@ -770,8 +769,8 @@ function renderClientModule() {
     const projected = currentBankBalance + totalReceivables - totalPayables;
     container.innerHTML = `
       <div class="page-header">
-        <h2>Balance y Reportes Oficiales · ${ws?.name || "Condominio"}</h2>
-        <div style="display:flex;gap:10px;align-items:center;">${yearSelectorHTML()}<button type="button" class="btn btn-dark" onclick="window.print()">🖨️ Imprimir / PDF</button></div>
+        <h2>Balance y Anexos · ${ws?.name || "Condominio"} (${state.fiscalYear})</h2>
+        <button type="button" class="btn btn-dark" onclick="window.print()">🖨️ Imprimir / PDF</button>
       </div>
       <div style="display:flex;gap:8px;margin-bottom:14px;">
         <button type="button" class="btn ${state.reportTab === "consolidado" ? "btn-primary" : "btn-outline-dark"}" id="tabConsBtn">1. Reporte Consolidado</button>
@@ -781,23 +780,35 @@ function renderClientModule() {
         <div class="panel-box">
           <h3>${ws?.name || "Condominio"} — Reporte Consolidado (${state.fiscalYear})</h3>
           <table><tbody>
-            <tr><td>Saldo Inicial</td><td class="num"><strong>${fmtMoney(openingBank)}</strong></td></tr>
-            <tr><td>(+) Total Ingresos</td><td class="num">${fmtMoney(totalCredits)}</td></tr>
-            <tr><td>(-) Total Egresos</td><td class="num">${fmtMoney(totalDebits)}</td></tr>
+            <tr><td>Saldo Inicial en Cajas / Bancos</td><td class="num"><strong>${fmtMoney(openingBank)}</strong></td></tr>
+            <tr><td>(+) Total Ingresos del Período</td><td class="num">${fmtMoney(totalCredits)}</td></tr>
+            <tr><td>(-) Total Egresos del Período</td><td class="num">${fmtMoney(totalDebits)}</td></tr>
             <tr><td>Saldo Final en Cajas / Bancos</td><td class="num"><strong>${fmtMoney(currentBankBalance)}</strong></td></tr>
             <tr><td>(+) Total Cuotas Pendientes de Cobro (CxC)</td><td class="num">${fmtMoney(totalReceivables)}</td></tr>
             <tr><td>(-) Total Adeudo a Proveedores (CxP)</td><td class="num">${fmtMoney(totalPayables)}</td></tr>
             <tr><td><strong>SALDO PROYECTADO</strong></td><td class="num"><strong>${fmtMoney(projected)}</strong></td></tr>
           </tbody></table>
+        </div>
+        <div class="panel-box">
+          <h3>Anexo 1: Detalle de Ingresos y Egresos (${yearTx.length} movimientos)</h3>
+          <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Categoría</th><th>Concepto</th><th>Detalle</th><th class="num">Débito</th><th class="num">Crédito</th></tr></thead><tbody>
+            ${yearTx.map((t) => `<tr><td>${t.tx_date}</td><td>${t.category}</td><td>${t.concept}</td><td>${t.detail || ""}</td><td class="num">${fmtMoney(t.debit)}</td><td class="num">${fmtMoney(t.credit)}</td></tr>`).join("") || `<tr><td colspan="6">Sin movimientos en ${state.fiscalYear}.</td></tr>`}
+          </tbody></table></div>
+        </div>
+        <div class="panel-box">
+          <h3>Anexo 2: Cuentas por Pagar Pendientes (${yearPayables.length})</h3>
+          <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Proveedor</th><th>Rubro</th><th>Factura</th><th class="num">Valor</th></tr></thead><tbody>
+            ${yearPayables.map((p) => `<tr><td>${p.date}</td><td>${p.vendor}</td><td>${p.rubro}</td><td>${p.invoice || ""}</td><td class="num">${fmtMoney(p.amount)}</td></tr>`).join("") || `<tr><td colspan="5">Sin cuentas por pagar pendientes en ${state.fiscalYear}.</td></tr>`}
+          </tbody></table></div>
         </div>` : `
         <div class="panel-box">
           <h3>${ws?.name || "Condominio"} — Informe de Actividades ${state.fiscalYear}</h3>
-          <textarea rows="7" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;">1. Mantenimiento preventivo de áreas comunales y equipos.
+          <textarea rows="8" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;">1. Mantenimiento preventivo de áreas comunales y equipos.
 2. Limpieza integral, desinfección y gestión de desechos.
-3. Conciliación de cartera de copropietarios y pagos a proveedores.</textarea>
+3. Conciliación de cartera de copropietarios y pagos a proveedores.
+4. Revisión de balance consolidado del año fiscal ${state.fiscalYear}.</textarea>
         </div>`}
     `;
-    bindYearSelector();
     document.getElementById("tabConsBtn")?.addEventListener("click", () => { state.reportTab = "consolidado"; renderClientModule(); });
     document.getElementById("tabActBtn")?.addEventListener("click", () => { state.reportTab = "actividades"; renderClientModule(); });
   }

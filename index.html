@@ -8,7 +8,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
-  <!-- PANTALLA PRINCIPAL COMERCIAL (SIN DATOS DE UN EDIFICIO ESPECÍFICO) -->
+  <!-- PANTALLA PRINCIPAL COMERCIAL -->
   <div id="landingPage" class="landing-page">
     <header class="landing-header">
       <div class="container header-inner">
@@ -31,10 +31,10 @@
 
     <section class="hero-section">
       <div class="container hero-inner">
-        <span class="hero-pill">Plataforma Multi-Condominio · Enfoque Contable y Auditoría</span>
+        <span class="hero-pill">Plataforma Multi-Condominio · Contabilidad por Año Fiscal</span>
         <h1>Gestión Contable para Condominios<br />Clara, Aislada y Lista para Asamblea</h1>
         <p class="hero-desc">
-          Centraliza plan de cuentas extensible, alícuotas, cartera (CxC), cuentas por pagar (CxP), conciliación bancaria e importación validada por año fiscal para cualquier edificio o conjunto.
+          Centraliza plan de cuentas editable, alícuotas, cartera (CxC), cuentas por pagar (CxP), conciliación bancaria e importación de matrices para cualquier año fiscal.
         </p>
         <div class="hero-cta">
           <button type="button" class="btn btn-primary btn-lg" id="openDemoHeroBtn">Probar Demo Gratis (3 días)</button>
@@ -47,29 +47,29 @@
     <section id="modulos" class="section-white">
       <div class="container">
         <div class="section-head">
-          <h2>Arquitectura de Módulos (Referencia de Mercado)</h2>
-          <p>Inspirada en suites integrales tipo EdiPro; en esta fase el núcleo activo es el módulo contable.</p>
+          <h2>Arquitectura de Módulos</h2>
+          <p>En esta fase el núcleo activo es el módulo contable multi-ejercicio.</p>
         </div>
         <div class="modules-grid">
           <article class="module-card active-module">
             <span class="tag-active">Activo · Fase 1</span>
             <h3>Módulo Contable</h3>
-            <p>Plan de cuentas editable, importación 2021 validada, ingresos y egresos, CxC, CxP, cuadre bancario y PDF.</p>
+            <p>Plan de cuentas editable, importación por cualquier año, ingresos y egresos, CxC, CxP, cuadre bancario y PDF.</p>
           </article>
           <article class="module-card">
             <span class="tag-roadmap">Siguiente etapa</span>
             <h3>Unidades y Gastos Comunes</h3>
-            <p>Padrón de departamentos, locales y bodegas, prorrateo de alícuotas, recargos y estados de cuenta.</p>
+            <p>Padrón de departamentos, locales y bodegas, prorrateo de alícuotas y estados de cuenta.</p>
           </article>
           <article class="module-card">
             <span class="tag-roadmap">Complemento</span>
             <h3>Conserjería y Seguridad</h3>
-            <p>Bitácora de turnos, control de accesos, encomiendas y novedades operativas en tiempo real.</p>
+            <p>Bitácora de turnos, control de accesos, encomiendas y novedades operativas.</p>
           </article>
           <article class="module-card">
             <span class="tag-roadmap">Complemento</span>
             <h3>Comunidad y Remuneraciones</h3>
-            <p>Comunicados a residentes, reservas, actas de asamblea y soporte documental de nómina.</p>
+            <p>Comunicados, reservas, actas de asamblea y soporte documental de nómina.</p>
           </article>
         </div>
       </div>
@@ -81,18 +81,18 @@
           <span class="section-tag">Flujo Contable Verificado</span>
           <h2>Reportes Consolidados sin Mezclar Cajas ni Años</h2>
           <p class="muted-lead">
-            Cada condominio opera en su propio espacio aislado. El saldo inicial, los movimientos del ejercicio, las cuentas por cobrar y las cuentas por pagar se consolidan con trazabilidad.
+            Cada condominio opera en su propio espacio aislado con un selector global de año fiscal para mantener todos los módulos cuadrados.
           </p>
           <ul class="check-list">
-            <li>Alta de cuentas contables adicionales (activo, pasivo, ingreso, gasto).</li>
-            <li>Años fiscales independientes: solo 2021 reservado para matrices; demás años vacíos.</li>
-            <li>Cuadre bancario con tolerancia de centavos e impresión limpia a PDF.</li>
+            <li>Plan de cuentas extensible (activo, pasivo, ingreso, gasto).</li>
+            <li>Importación de matrices CSV para cualquier año fiscal.</li>
+            <li>Cuadre bancario y Balance/Anexos listos para imprimir a PDF.</li>
           </ul>
         </div>
         <div class="preview-card">
           <div class="preview-header">
             <strong>Plantilla de Reporte Consolidado</strong>
-            <span>Multi-Condominio</span>
+            <span>Multi-Año</span>
           </div>
           <div class="preview-rows">
             <div class="preview-row"><span>Saldo Inicial (Cajas / Bancos)</span><strong>$0.00</strong></div>
@@ -119,7 +119,7 @@
             <ul class="plan-features">
               <li>1 condominio · hasta 3 usuarios</li>
               <li>Módulo contable completo (CxC, CxP, Bancos)</li>
-              <li>Importación 2021 validada y reportes PDF</li>
+              <li>Importación de matrices multi-año y PDF</li>
             </ul>
             <button type="button" class="btn btn-outline-dark full-width" data-whatsapp-msg="Hola, deseo activar el Plan Esencial ($39/mes) de Nexora Condominios.">Seleccionar Plan Esencial</button>
           </div>
@@ -137,7 +137,6 @@
       </div>
     </section>
 
-    <!-- CENTRO DE SOPORTE -->
     <section id="soporte" class="support-section">
       <div class="container support-grid">
         <div class="support-info">
@@ -183,14 +182,10 @@
       </div>
     </section>
 
-    <!-- ASISTENTE FLOTANTE -->
     <button type="button" class="chat-fab" id="chatFabBtn" aria-label="Abrir asistente de ventas">💬</button>
     <div id="chatWidget" class="chat-widget hidden" role="dialog" aria-label="Asistente Nexora">
       <div class="chat-header">
-        <div>
-          <strong>Asistente Nexora</strong>
-          <span>Ventas e implementación</span>
-        </div>
+        <div><strong>Asistente Nexora</strong><span>Ventas e implementación</span></div>
         <button type="button" id="closeChatBtn" aria-label="Cerrar asistente">×</button>
       </div>
       <div class="chat-body">
@@ -204,7 +199,7 @@
     </div>
   </div>
 
-  <!-- MODAL DE AUTENTICACIÓN (OCULTO POR DEFECTO) -->
+  <!-- MODAL DE AUTENTICACIÓN -->
   <div id="authModal" class="modal-backdrop hidden" aria-hidden="true">
     <div class="auth-card">
       <button type="button" class="modal-close" id="closeAuthModalBtn" aria-label="Cerrar">×</button>
@@ -239,6 +234,19 @@
       <div class="topbar-left">
         <span class="topbar-logo">NEXORA-CONDOMINIOS</span>
         <select id="workspaceSelector" class="ws-select"></select>
+        <label class="global-year-wrap">
+          <span>Año:</span>
+          <select id="globalFiscalYearSelect" class="ws-select">
+            <option value="2020">2020</option>
+            <option value="2021">2021</option>
+            <option value="2022">2022</option>
+            <option value="2023">2023</option>
+            <option value="2024">2024</option>
+            <option value="2025">2025</option>
+            <option value="2026">2026</option>
+            <option value="2027">2027</option>
+          </select>
+        </label>
       </div>
       <div id="adminTopCounters" class="admin-counters hidden">
         <span class="counter-chip" id="cntAll">Todas: 0</span>
@@ -264,7 +272,7 @@
           <button type="button" class="nav-item" data-module="payables">🧾 Cuentas por Pagar (CxP)</button>
           <button type="button" class="nav-item" data-module="reconciliation">🏦 Cuadre Banco</button>
           <button type="button" class="nav-item" data-module="reports">📑 Balance y Anexos</button>
-          <button type="button" class="nav-item" data-module="import2021">📥 Importar Matrices (2021)</button>
+          <button type="button" class="nav-item" data-module="importMatrices">📥 Importar Matrices</button>
         </nav>
         <div id="adminSidebarSection" class="admin-nav hidden">
           <div class="admin-nav-title">ADMIN CONSOLE</div>
