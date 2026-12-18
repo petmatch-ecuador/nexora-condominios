@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>nexora-condominios | Contabilidad y Administración</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <!-- VISTA DE ACCESO / DEMO 3 DÍAS / PLANES -->
+  <section id="authView" class="auth-wrapper">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="brand-badge">NEXORA-CONDOMINIOS</span>
+        <h1>Sistema Contable de Condominios</h1>
+        <p>Gestión contable aislada por condominio en Ecuador. Prueba gratuita de 3 días o planes mensuales/anuales por transferencia.</p>
+      </div>
+
+      <div class="auth-tabs">
+        <button type="button" class="tab-btn active" data-auth-tab="login">Iniciar Sesión</button>
+        <button type="button" class="tab-btn" data-auth-tab="demo">Crear Demo (3 Días)</button>
+        <button type="button" class="tab-btn" data-auth-tab="plans">Planes y WhatsApp</button>
+      </div>
+
+      <!-- Formulario Login -->
+      <form id="loginForm" class="auth-form">
+        <label>
+          Correo electrónico
+          <input type="email" id="loginEmail" required placeholder="administracion@condominio.ec" />
+        </label>
+        <label>
+          Contraseña
+          <input type="password" id="loginPassword" required placeholder="••••••••" />
+        </label>
+        <button type="submit" class="btn btn-primary full-width">Ingresar al Sistema</button>
+      </form>
+
+      <!-- Formulario Demo 3 Días -->
+      <form id="demoForm" class="auth-form hidden">
+        <label>
+          Nombre del Condominio / Empresa
+          <input type="text" id="demoCondoName" required placeholder="Ej. Edificio Rocafuerte" />
+        </label>
+        <label>
+          RUC (opcional)
+          <input type="text" id="demoRuc" placeholder="1790000000001" />
+        </label>
+        <label>
+          Correo electrónico
+          <input type="email" id="demoEmail" required placeholder="tu-correo@ejemplo.com" />
+        </label>
+        <label>
+          Contraseña
+          <input type="password" id="demoPassword" minlength="6" required placeholder="Mínimo 6 caracteres" />
+        </label>
+        <label>
+          Saldo Inicial Banco (opcional, ej. cierre anterior)
+          <input type="number" step="0.01" id="demoOpeningBank" value="0.00" />
+        </label>
+        <button type="submit" class="btn btn-success full-width">Activar Demo Gratuita de 3 Días</button>
+      </form>
+
+      <!-- Planes Comerciales -->
+      <div id="plansBox" class="plans-box hidden">
+        <div class="plan-item">
+          <h3>Plan Mensual</h3>
+          <p class="plan-price">$29.00 / mes</p>
+          <p>Espacio contable aislado, plan de cuentas, alícuotas, ingresos/gastos, cartera y conciliación bancaria.</p>
+          <button type="button" class="btn btn-primary" data-whatsapp-plan="Plan Mensual ($29/mes) - nexora-condominios">Solicitar por WhatsApp</button>
+        </div>
+        <div class="plan-item">
+          <h3>Plan Anual</h3>
+          <p class="plan-price">$290.00 / año</p>
+          <p>Incluye 2 meses bonificados, saldos iniciales históricos, anexos financieros y soporte prioritario.</p>
+          <button type="button" class="btn btn-success" data-whatsapp-plan="Plan Anual ($290/año) - nexora-condominios">Solicitar por WhatsApp</button>
+        </div>
+      </div>
+
+      <div id="authMessage" class="status-msg hidden"></div>
+    </div>
+  </section>
+
+  <!-- APLICACIÓN PRINCIPAL (PANEL OSCURO + PANEL BLANCO) -->
+  <div id="appShell" class="app-shell hidden">
+    <!-- Barra Superior Oscura -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="topbar-logo">NEXORA-CONDOMINIOS</span>
+        <select id="workspaceSelector" class="ws-select" title="Condominio activo"></select>
+      </div>
+
+      <!-- Contadores superiores visibles en License Management Console (solo nexoraec@yahoo.com) -->
+      <div id="adminTopCounters" class="admin-counters hidden">
+        <span class="counter-chip" id="cntAll">Todas: 0</span>
+        <span class="counter-chip warn" id="cntPending">Pendientes: 0</span>
+        <span class="counter-chip soon" id="cntExpiring">Por vencer: 0</span>
+        <span class="counter-chip danger" id="cntExpired">Vencidas: 0</span>
+      </div>
+
+      <div class="topbar-right">
+        <span id="licenseBadge" class="license-pill">Demo</span>
+        <span id="userEmailLabel" class="user-email"></span>
+        <button type="button" id="logoutBtn" class="btn btn-outline-light">Cerrar sesión</button>
+      </div>
+    </header>
+
+    <!-- Grid Principal: Sidebar Izquierda Oscura + Panel Trabajo Blanco -->
+    <div id="mainGrid" class="main-grid">
+      <aside id="sidebar" class="sidebar">
+        <nav class="nav-list" id="clientNav">
+          <button type="button" class="nav-item active" data-module="dashboard">📊 Resumen y KPIs</button>
+          <button type="button" class="nav-item" data-module="accounts">📘 Plan de Cuentas</button>
+          <button type="button" class="nav-item" data-module="units">🏢 Unidades y Alícuotas</button>
+          <button type="button" class="nav-item" data-module="transactions">💳 Ingresos y Gastos</button>
+          <button type="button" class="nav-item" data-module="receivables">📌 Cartera y Morosidad</button>
+          <button type="button" class="nav-item" data-module="reconciliation">🏦 Cuadre Banco</button>
+          <button type="button" class="nav-item" data-module="reports">📑 Balance y Anexos</button>
+        </nav>
+
+        <!-- Menú lateral exclusivo de Admin Console (solo visible para nexoraec@yahoo.com) -->
+        <div id="adminSidebarSection" class="admin-nav hidden">
+          <div class="admin-nav-title">ADMIN CONSOLE · SYSTEM ADMINISTRATOR</div>
+          <button type="button" class="nav-item active" data-admin-view="licenses">🛡️ License Management Console</button>
+          <button type="button" class="nav-item" data-admin-view="workspaces">🏛️ Condominios Registrados</button>
+        </div>
+
+        <!-- Indicador inferior de sesión / nube -->
+        <div class="sidebar-footer">
+          <div class="cloud-status">
+            <span class="dot-online"></span>
+            <span>Nube Supabase · Aislamiento RLS</span>
+          </div>
+          <small id="sessionTimerLabel">Sesión activa · Auto-cierre 60 min</small>
+        </div>
+      </aside>
+
+      <!-- Área de trabajo en blanco puro -->
+      <main id="workspaceMain" class="workspace-main">
+        <div id="licenseBanner" class="license-banner hidden"></div>
+        <div id="moduleContent"></div>
+      </main>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
