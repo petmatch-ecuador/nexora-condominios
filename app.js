@@ -1,5 +1,5 @@
 // ============================================================================
-// NEXORA-CONDOMINIOS - MÓDULO CONTABLE MULTI-CONDOMINIO Y MULTI-AÑO (PASO 2)
+// NEXORA-CONDOMINIOS - SISTEMA CONTABLE MULTI-AÑO Y MULTI-CONDOMINIO
 // ============================================================================
 
 const PROJECT_SLUG = "nexora-condominios";
@@ -9,6 +9,7 @@ const SUPER_ADMIN_EMAIL = "nexoraec@yahoo.com";
 const WHATSAPP_PHONE = "593999140028";
 const INACTIVITY_LIMIT_MS = 60 * 60 * 1000;
 const FISCAL_YEARS = [2021, 2022, 2023, 2024, 2025, 2026, 2027];
+const MONTHS = ["ENERO","FEBRERO","MARZO","ABRIL","MAYO","JUNIO","JULIO","AGOSTO","SEPTIEMBRE","OCTUBRE","NOVIEMBRE","DICIEMBRE"];
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, storage: window.localStorage }
@@ -21,12 +22,14 @@ const state = {
   activeWorkspaceId: null,
   activeLicense: null,
   activeModule: "dashboard",
-  activeAdminView: "licenses",
   fiscalYear: 2021,
-  reportTab: "consolidado",
+  reportMonth: 3, // 1..12 o 0 = Anual
+  reportView: "ingresos_egresos", // ingresos_egresos | consolidado | cxc | cxp
   accounts: [],
   units: [],
   unitYears: [],
+  cashAccounts: [],
+  alicuotaPayments: [],
   transactions: [],
   payables: [],
   closures: [],
@@ -40,24 +43,17 @@ const state = {
 
 function fmtMoney(val) {
   const n = Number(val || 0);
-  return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const sign = n < 0 ? "-" : "";
+  return `${sign}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-function getYearTransactions() {
-  return state.transactions.filter((t) => Number(t.fiscal_year) === Number(state.fiscalYear));
-}
-
-function getYearClosure() {
-  return state.closures.find((c) => Number(c.fiscal_year) === Number(state.fiscalYear)) || null;
-}
+function recordUserActivity() { state.lastActivityAt = Date.now(); }
 
 function clearSupabaseLocalStorageTokens() {
   Object.keys(window.localStorage).forEach((k) => {
     if (k.startsWith("sb-") || k.includes("supabase")) window.localStorage.removeItem(k);
   });
 }
-
-function recordUserActivity() { state.lastActivityAt = Date.now(); }
 
 async function enforceInactivityTimeout() {
   if (!state.user) return;
@@ -88,8 +84,6 @@ function switchAuthTab(tab) {
   document.querySelectorAll("[data-auth-tab]").forEach((b) => b.classList.toggle("active", b.dataset.authTab === tab));
   document.getElementById("loginForm")?.classList.toggle("hidden", tab !== "login");
   document.getElementById("demoForm")?.classList.toggle("hidden", tab !== "demo");
-  const title = document.getElementById("authModalTitle");
-  if (title) title.textContent = tab === "demo" ? "Crear Demo Gratuita (3 Días)" : "Iniciar Sesión";
 }
 
 function openAuthModal(tab = "login", message = "") {
@@ -128,55 +122,12 @@ function renderAppShell() {
   syncGlobalYearSelect();
 }
 
-function openSupportFormInNewTab() {
-  const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Soporte Nexora Condominios</title>
-  <style>body{font-family:system-ui,sans-serif;background:#f3f8ff;padding:32px}.box{max-width:520px;margin:0 auto;background:#fff;padding:24px;border-radius:16px;border:1px solid #e2e8f0}label{display:flex;flex-direction:column;gap:6px;margin-bottom:12px;font-weight:700;font-size:13px}input,select,textarea{padding:10px;border:1px solid #cbd5e1;border-radius:8px}button{width:100%;padding:12px;background:#0066cc;color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer}</style></head>
-  <body><div class="box"><h2>Contactar con soporte · Nexora Condominios</h2>
-  <form onsubmit="event.preventDefault();const m='Soporte '+prio.value+': '+tit.value+' ('+em.value+') - '+msg.value;window.open('https://wa.me/${WHATSAPP_PHONE}?text='+encodeURIComponent(m),'_blank');">
-  <label>Correo*<input id="em" type="email" required></label>
-  <label>Prioridad*<select id="prio" required><option value="Media">Media</option><option value="Alta">Alta</option><option value="Baja">Baja</option></select></label>
-  <label>Título*<input id="tit" required></label>
-  <label>Requerimiento*<textarea id="msg" rows="4" required></textarea></label>
-  <button type="submit">Enviar por WhatsApp</button></form></div></body></html>`;
-  const blob = new Blob([html], { type: "text/html" });
-  window.open(URL.createObjectURL(blob), "_blank");
-}
-
 function initLandingAndAuthEvents() {
   document.getElementById("openLoginBtn")?.addEventListener("click", () => openAuthModal("login"));
   document.getElementById("openDemoHeaderBtn")?.addEventListener("click", () => openAuthModal("demo"));
   document.getElementById("openDemoHeroBtn")?.addEventListener("click", () => openAuthModal("demo"));
-  document.getElementById("openDemoSupportBtn")?.addEventListener("click", () => openAuthModal("demo"));
-  document.getElementById("chatOpenDemoBtn")?.addEventListener("click", () => openAuthModal("demo"));
   document.getElementById("closeAuthModalBtn")?.addEventListener("click", closeAuthModal);
-
-  document.getElementById("toggleSupportFormBtn")?.addEventListener("click", () => {
-    document.getElementById("supportForm")?.scrollIntoView({ behavior: "smooth" });
-    document.getElementById("supportEmail")?.focus();
-  });
-  document.getElementById("openSupportNewTabBtn")?.addEventListener("click", openSupportFormInNewTab);
-
-  document.getElementById("supportForm")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const email = document.getElementById("supportEmail").value.trim();
-    const priority = document.getElementById("supportPriority").value;
-    const title = document.getElementById("supportTitle").value.trim();
-    const message = document.getElementById("supportMessage").value.trim();
-    const fileName = document.getElementById("supportFile")?.files?.[0]?.name || "Sin adjunto";
-    const status = document.getElementById("supportStatus");
-    status.textContent = `Requerimiento preparado (${priority}) · Adjunto: ${fileName}. Abriendo WhatsApp de soporte...`;
-    status.classList.remove("hidden");
-    const text = `Soporte Nexora Condominios\nCorreo: ${email}\nPrioridad: ${priority}\nAsunto: ${title}\nDetalle: ${message}\nAdjunto: ${fileName}`;
-    window.open(`https://wa.me/${WHATSAPP_PHONE}?text=${encodeURIComponent(text)}`, "_blank");
-  });
-
-  document.getElementById("chatFabBtn")?.addEventListener("click", () => document.getElementById("chatWidget")?.classList.toggle("hidden"));
-  document.getElementById("closeChatBtn")?.addEventListener("click", () => document.getElementById("chatWidget")?.classList.add("hidden"));
-
   document.querySelectorAll("[data-auth-tab]").forEach((btn) => btn.addEventListener("click", () => switchAuthTab(btn.dataset.authTab)));
-  document.querySelectorAll("[data-whatsapp-msg]").forEach((btn) => {
-    btn.addEventListener("click", () => window.open(`https://wa.me/${WHATSAPP_PHONE}?text=${encodeURIComponent(btn.dataset.whatsappMsg)}`, "_blank"));
-  });
 
   document.getElementById("globalFiscalYearSelect")?.addEventListener("change", (e) => {
     state.fiscalYear = Number(e.target.value);
@@ -191,27 +142,8 @@ function initLandingAndAuthEvents() {
       email: document.getElementById("loginEmail").value.trim(),
       password: document.getElementById("loginPassword").value
     });
-    if (error) { showAuthMessage(`Error al iniciar sesión: ${error.message}`); return; }
+    if (error) { showAuthMessage(`Error: ${error.message}`); return; }
     state.user = data.user;
-    recordUserActivity();
-    await bootstrapSession();
-  });
-
-  document.getElementById("demoForm")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const condoName = document.getElementById("demoCondoName").value.trim();
-    const ruc = document.getElementById("demoRuc").value.trim();
-    const email = document.getElementById("demoEmail").value.trim();
-    const password = document.getElementById("demoPassword").value;
-    const openingBank = parseFloat(document.getElementById("demoOpeningBank").value || "0");
-    const { data: signUpData, error: signUpError } = await sb.auth.signUp({ email, password });
-    if (signUpError) { showAuthMessage(`Error demo: ${signUpError.message}`); return; }
-    if (!signUpData.session) { showAuthMessage("Cuenta creada. Revisa tu correo para confirmar."); return; }
-    state.user = signUpData.user;
-    const { error: rpcError } = await sb.rpc("create_condo_workspace_with_demo", {
-      p_name: condoName, p_ruc: ruc, p_address: "", p_opening_bank: openingBank
-    });
-    if (rpcError) { showAuthMessage(`Error inicializando demo: ${rpcError.message}`); return; }
     recordUserActivity();
     await bootstrapSession();
   });
@@ -227,17 +159,11 @@ function initLandingAndAuthEvents() {
 function updateLicenseBanner() {
   const badge = document.getElementById("licenseBadge");
   const banner = document.getElementById("licenseBanner");
-  const lic = state.activeLicense;
-  const closure = getYearClosure();
-  if (lic && badge && banner) {
-    const expDate = new Date(lic.expires_at);
-    const expired = expDate < new Date() || ["expired", "suspended"].includes(lic.status);
-    badge.textContent = expired ? "Vencida" : `Plan: ${lic.plan_code} (${lic.status})`;
+  const closure = state.closures.find((c) => Number(c.fiscal_year) === Number(state.fiscalYear));
+  if (state.activeLicense && badge && banner) {
+    badge.textContent = `Plan: ${state.activeLicense.plan_code} (${state.activeLicense.status})`;
     banner.classList.remove("hidden");
-    const estadoAnio = closure?.is_closed ? "CERRADO" : "ABIERTO";
-    banner.innerHTML = expired
-      ? `Licencia/demo vencida (${expDate.toLocaleDateString()}). Contacta por <a href="https://wa.me/${WHATSAPP_PHONE}" target="_blank">WhatsApp</a>.`
-      : `Cuenta activa hasta <strong>${expDate.toLocaleString()}</strong> · Año fiscal: <strong>${state.fiscalYear}</strong> (${estadoAnio}).`;
+    banner.innerHTML = `Año fiscal activo: <strong>${state.fiscalYear}</strong> (${closure?.is_closed ? "CERRADO" : "ABIERTO"}) · Vigencia hasta <strong>${new Date(state.activeLicense.expires_at).toLocaleDateString()}</strong>.`;
   }
 }
 
@@ -248,33 +174,18 @@ async function bootstrapSession() {
     renderAdminView();
     return;
   }
-
-  const { data: wsList, error: wsErr } = await sb.from("condo_workspaces").select("*").order("created_at", { ascending: true });
-  if (wsErr) {
-    document.getElementById("moduleContent").innerHTML = `<div class="status-msg status-err">Error cargando condominios: ${wsErr.message}</div>`;
-    return;
-  }
-
+  const { data: wsList, error } = await sb.from("condo_workspaces").select("*").order("created_at", { ascending: true });
+  if (error) { document.getElementById("moduleContent").innerHTML = `<div class="status-msg status-err">${error.message}</div>`; return; }
   state.workspaces = wsList || [];
-  const selector = document.getElementById("workspaceSelector");
-  selector.innerHTML = "";
-  state.workspaces.forEach((ws) => {
-    const opt = document.createElement("option");
-    opt.value = ws.id;
-    opt.textContent = ws.name;
-    selector.appendChild(opt);
-  });
-
+  const sel = document.getElementById("workspaceSelector");
+  sel.innerHTML = state.workspaces.map((w) => `<option value="${w.id}">${w.name}</option>`).join("");
   state.activeWorkspaceId = state.workspaces[0]?.id || null;
-  if (state.activeWorkspaceId) selector.value = state.activeWorkspaceId;
-  selector.onchange = async () => {
-    state.activeWorkspaceId = selector.value;
-    state.bankStatementEnding = null;
-    state.importPreview = { valid: [], errors: [], totalDebit: 0, totalCredit: 0 };
+  if (state.activeWorkspaceId) sel.value = state.activeWorkspaceId;
+  sel.onchange = async () => {
+    state.activeWorkspaceId = sel.value;
     await loadWorkspaceData();
     renderClientModule();
   };
-
   await loadWorkspaceData();
   renderClientModule();
 }
@@ -282,54 +193,104 @@ async function bootstrapSession() {
 async function loadWorkspaceData() {
   const wsId = state.activeWorkspaceId;
   if (!wsId) return;
-
-  const [licRes, accRes, unitsRes, uyRes, txRes, cxpRes, cloRes] = await Promise.all([
+  const [lic, acc, units, uy, cash, ali, tx, cxp, clo] = await Promise.all([
     sb.from("condo_licenses").select("*").eq("workspace_id", wsId).maybeSingle(),
     sb.from("condo_accounts").select("*").eq("workspace_id", wsId).order("code"),
     sb.from("condo_units").select("*").eq("workspace_id", wsId).order("unit_code"),
     sb.from("condo_unit_years").select("*").eq("workspace_id", wsId),
+    sb.from("condo_cash_accounts").select("*").eq("workspace_id", wsId).order("name"),
+    sb.from("condo_alicuota_payments").select("*").eq("workspace_id", wsId).order("month_num"),
     sb.from("condo_transactions").select("*").eq("workspace_id", wsId).order("tx_date", { ascending: false }),
     sb.from("condo_payables").select("*").eq("workspace_id", wsId).order("tx_date", { ascending: false }),
-    sb.from("condo_fiscal_closures").select("*").eq("workspace_id", wsId).order("fiscal_year", { ascending: true })
+    sb.from("condo_fiscal_closures").select("*").eq("workspace_id", wsId).order("fiscal_year")
   ]);
-
-  state.activeLicense = licRes.data || null;
-  state.accounts = accRes.data || [];
-  state.units = unitsRes.data || [];
-  state.unitYears = uyRes.data || [];
-  state.transactions = txRes.data || [];
-  state.payables = cxpRes.data || [];
-  state.closures = cloRes.data || [];
-
+  state.activeLicense = lic.data || null;
+  state.accounts = acc.data || [];
+  state.units = units.data || [];
+  state.unitYears = uy.data || [];
+  state.cashAccounts = cash.data || [];
+  state.alicuotaPayments = ali.data || [];
+  state.transactions = tx.data || [];
+  state.payables = cxp.data || [];
+  state.closures = clo.data || [];
   updateLicenseBanner();
+}
+
+function groupByRubric(rows, category) {
+  const map = new Map();
+  rows.filter((t) => (t.category || "").toUpperCase() === category).forEach((t) => {
+    const grp = (t.rubric_group || t.account_label || "General").trim();
+    const sub = (t.rubric_sub || t.concept || "Detalle").trim();
+    const val = category === "INGRESOS" ? Number(t.credit || 0) : Number(t.debit || 0);
+    if (!map.has(grp)) map.set(grp, { total: 0, subs: new Map() });
+    const g = map.get(grp);
+    g.total += val;
+    g.subs.set(sub, (g.subs.get(sub) || 0) + val);
+  });
+  return map;
+}
+
+function computeFinancials() {
+  const ws = state.workspaces.find((w) => w.id === state.activeWorkspaceId);
+  const year = Number(state.fiscalYear);
+  const yearTx = state.transactions.filter((t) => Number(t.fiscal_year) === year);
+  const closure = state.closures.find((c) => Number(c.fiscal_year) === year) || null;
+  const yearCash = state.cashAccounts.filter((c) => Number(c.fiscal_year) === year);
+
+  const cashOpening = yearCash.length
+    ? yearCash.reduce((a, c) => a + Number(c.opening_balance || 0), 0)
+    : (closure ? Number(closure.opening_bank || 0) : (year === 2021 ? Number(ws?.opening_bank_balance || 0) : 0));
+
+  const totalCredits = yearTx.reduce((a, t) => a + Number(t.credit || 0), 0);
+  const totalDebits = yearTx.reduce((a, t) => a + Number(t.debit || 0), 0);
+  const currentBankBalance = cashOpening + totalCredits - totalDebits;
+
+  const yearPayables = state.payables.filter((p) => Number(p.fiscal_year) === year);
+  const pendingPayables = yearPayables.filter((p) => p.status !== "pagada");
+  const totalPayables = pendingPayables.reduce((a, p) => a + Number(p.amount || 0), 0);
+
+  const uyYear = state.unitYears.filter((uy) => Number(uy.fiscal_year) === year && uy.active);
+  const cxcRows = uyYear.map((uy) => {
+    const unit = state.units.find((u) => u.id === uy.unit_id);
+    const fuel = Number(uy.fuel_fee_due || 0);
+    const monthly = Number(uy.monthly_fee_due || uy.opening_receivable || 0);
+    const late = Number(uy.late_fee_due || 0);
+    const total = fuel + monthly + late;
+    return {
+      ...uy,
+      unit_code: unit?.unit_code || "",
+      owner_name: unit?.owner_name || "",
+      owner_email: unit?.owner_email || "",
+      fuel,
+      monthly,
+      late,
+      total
+    };
+  });
+  const totalReceivables = cxcRows.reduce((a, r) => a + r.total, 0);
+
+  return { ws, year, yearTx, closure, yearCash, cashOpening, totalCredits, totalDebits, currentBankBalance, yearPayables, pendingPayables, totalPayables, cxcRows, totalReceivables };
 }
 
 function parseCSVRows(text) {
   const sep = text.includes(";") && !text.includes(",") ? ";" : ",";
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (lines.length < 2) return { headers: [], rows: [] };
+  if (lines.length < 2) return [];
   const headers = lines[0].split(sep).map((h) => h.trim().toUpperCase());
-  const rows = lines.slice(1).map((line, idx) => {
+  return lines.slice(1).map((line, idx) => {
     const cells = line.split(sep).map((c) => c.trim());
     const obj = { _line: idx + 2 };
     headers.forEach((h, i) => { obj[h] = cells[i] ?? ""; });
     return obj;
   });
-  return { headers, rows };
 }
 
 function validateAndBuildImportPreview(csvText, type, targetYear) {
-  const { rows } = parseCSVRows(csvText);
+  const rows = parseCSVRows(csvText);
   const valid = [];
   const errors = [];
   let totalDebit = 0;
   let totalCredit = 0;
-
-  if (!rows.length) {
-    return { valid, errors: ["No se encontraron filas de datos."], totalDebit: 0, totalCredit: 0 };
-  }
-
-  const months = ["ENERO","FEBRERO","MARZO","ABRIL","MAYO","JUNIO","JULIO","AGOSTO","SEPTIEMBRE","OCTUBRE","NOVIEMBRE","DICIEMBRE"];
 
   rows.forEach((r) => {
     if (type === "transactions") {
@@ -339,368 +300,294 @@ function validateAndBuildImportPreview(csvText, type, targetYear) {
       const debit = Number(String(r["DEBITO"] || "0").replace(/[^0-9.-]/g, "")) || 0;
       const credit = Number(String(r["CREDITO"] || "0").replace(/[^0-9.-]/g, "")) || 0;
       const category = (r["CATEGORIA"] || (credit > 0 ? "INGRESOS" : "GASTOS")).toUpperCase();
-      const concept = (r["CONCEPTO"] || r["DETALLE"] || `MOVIMIENTO ${rowYear}`).trim();
-      if (debit === 0 && credit === 0) {
-        errors.push(`Línea ${r._line}: débito y crédito en 0.00.`);
-        return;
-      }
+      if (debit === 0 && credit === 0) { errors.push(`Línea ${r._line}: sin monto.`); return; }
       totalDebit += debit;
       totalCredit += credit;
       valid.push({
         workspace_id: state.activeWorkspaceId,
         created_by: state.user.id,
         tx_date: dateStr,
-        month_label: months[dt.getMonth()] || "ENERO",
+        month_label: MONTHS[dt.getMonth()] || "ENERO",
         fiscal_year: rowYear,
         category,
-        concept,
+        concept: (r["OFICINA/ TIPO CONCEPTO"] || r["CONCEPTO"] || r["DETALLE"] || "MOVIMIENTO").trim(),
         detail: (r["DETALLE"] || "").trim(),
         account_label: (r["CUENTA"] || "").trim(),
+        rubric_group: (r["RUBRO"] || r["CATEGORIA"] || "").trim(),
+        rubric_sub: (r["SUBRUBRO"] || r["CUENTA"] || "").trim(),
+        doc_number: (r["NRO DOCUM"] || r["NRO\nDOCUM"] || "").trim(),
         debit,
         credit
       });
     } else if (type === "units") {
-      const unitCode = (r["UNIDAD"] || r["UNIT_CODE"] || "").trim();
-      const ownerName = (r["COPROPIETARIO"] || r["OWNER_NAME"] || "").trim();
-      if (!unitCode || !ownerName) {
-        errors.push(`Línea ${r._line}: faltan UNIDAD o COPROPIETARIO.`);
-        return;
-      }
+      const unitCode = (r["UNIDAD"] || r["CONDOMINOS"] || "").trim();
+      const ownerName = (r["COPROPIETARIO"] || unitCode).trim();
+      if (!unitCode) { errors.push(`Línea ${r._line}: falta UNIDAD.`); return; }
       valid.push({
         workspace_id: state.activeWorkspaceId,
         unit_code: unitCode,
         owner_name: ownerName,
+        owner_email: (r["CORREO"] || r["EMAIL"] || "").trim(),
         fiscal_year: Number(r["AÑO"] || r["ANO"] || targetYear),
-        monthly_fee: Number(String(r["CUOTA"] || r["MONTHLY_FEE"] || "0").replace(/[^0-9.-]/g, "")) || 0,
-        opening_receivable: Number(String(r["SALDO_INICIAL"] || r["OPENING"] || "0").replace(/[^0-9.-]/g, "")) || 0
-      });
-    } else if (type === "accounts") {
-      const code = (r["CODIGO"] || r["CODE"] || "").trim();
-      const name = (r["NOMBRE"] || r["NAME"] || "").trim().toUpperCase();
-      if (!code || !name) {
-        errors.push(`Línea ${r._line}: faltan CODIGO o NOMBRE.`);
-        return;
-      }
-      valid.push({
-        workspace_id: state.activeWorkspaceId,
-        code,
-        name,
-        account_type: (r["TIPO"] || "gasto").toLowerCase(),
-        nature: (r["NATURALEZA"] || "deudora").toLowerCase()
+        monthly_fee: Number(String(r["CUOTA MENSUAL"] || r["CUOTA"] || "0").replace(/[^0-9.-]/g, "")) || 0,
+        fuel_fee_due: Number(String(r["CUOTA EXTRA COMBUSTIBLE"] || "0").replace(/[^0-9.-]/g, "")) || 0,
+        monthly_fee_due: Number(String(r["EXPENSA MENSUAL"] || r["SALDO INICIAL"] || "0").replace(/[^0-9.-]/g, "")) || 0,
+        late_fee_due: Number(String(r["MULTAS"] || "0").replace(/[^0-9.-]/g, "")) || 0
       });
     }
   });
-
   return { valid, errors, totalDebit, totalCredit };
 }
 
-function computeFinancials() {
-  const ws = state.workspaces.find((w) => w.id === state.activeWorkspaceId);
+async function closeCurrentFiscalYearFull() {
   const year = Number(state.fiscalYear);
-  const yearTx = getYearTransactions();
-  const closure = getYearClosure();
-
-  const openingBank = closure
-    ? Number(closure.opening_bank || 0)
-    : (year === 2021 ? Number(ws?.opening_bank_balance || 0) : 0);
-
-  const totalCredits = yearTx.reduce((a, t) => a + Number(t.credit || 0), 0);
-  const totalDebits = yearTx.reduce((a, t) => a + Number(t.debit || 0), 0);
-  const currentBankBalance = openingBank + totalCredits - totalDebits;
-
-  const yearPayables = state.payables.filter((p) => Number(p.fiscal_year) === year);
-  const pendingPayables = yearPayables.filter((p) => p.status !== "pagada");
-  const totalPayables = pendingPayables.reduce((a, p) => a + Number(p.amount || 0), 0);
-
-  const uyYear = state.unitYears.filter((uy) => Number(uy.fiscal_year) === year && uy.active);
-  const cxcRows = uyYear.map((uy) => {
-    const unit = state.units.find((u) => u.id === uy.unit_id);
-    const unitCode = unit?.unit_code || "";
-    const ownerName = unit?.owner_name || "";
-    const opening = Number(uy.opening_receivable || 0);
-    const payments = yearTx
-      .filter((t) => t.category === "INGRESOS" && unitCode && (t.detail || "").toUpperCase().includes(unitCode.toUpperCase()))
-      .reduce((a, t) => a + Number(t.credit || 0), 0);
-    const balance = Math.max(0, opening - payments);
-    return { ...uy, unit_code: unitCode, owner_name: ownerName, opening, payments, balance };
-  });
-  const totalReceivables = cxcRows.reduce((a, r) => a + r.balance, 0);
-
-  return { ws, year, yearTx, closure, openingBank, totalCredits, totalDebits, currentBankBalance, yearPayables, pendingPayables, totalPayables, cxcRows, totalReceivables };
-}
-
-async function closeCurrentFiscalYear() {
-  const year = Number(state.fiscalYear);
-  if (!confirm(`¿Cerrar el año fiscal ${year} y generar la base inicial para ${year + 1}?`)) return;
-  const { data, error } = await sb.rpc("close_condo_fiscal_year", {
+  if (!confirm(`¿Cerrar el año ${year} y crear la base completa (cajas, reservas, unidades y saldos) para ${year + 1}?`)) return;
+  const { data, error } = await sb.rpc("close_condo_fiscal_year_full", {
     p_workspace_id: state.activeWorkspaceId,
     p_year: year
   });
   if (error) { alert(`Error al cerrar ${year}: ${error.message}`); return; }
   state.fiscalYear = year + 1;
-  state.bankStatementEnding = null;
   await loadWorkspaceData();
   renderClientModule();
-  alert(`Cierre ${year} completado. Base para ${year + 1} creada (Banco inicial: ${fmtMoney(data?.closing_bank)}).`);
+  alert(`Cierre ${year} listo. Base para ${year + 1} creada (Cajas: ${fmtMoney(data?.closing_cash)}).`);
+}
+
+function sendMorosidadEmailAlert(row, monthName) {
+  if (!row.owner_email) { alert(`La unidad ${row.unit_code} no tiene correo registrado.`); return; }
+  const subject = encodeURIComponent(`Recordatorio de Alícuota Pendiente - ${monthName} ${state.fiscalYear} (${row.unit_code})`);
+  const body = encodeURIComponent(`Estimado/a ${row.owner_name},\n\nLe recordamos que la unidad ${row.unit_code} registra saldo pendiente en ${monthName} ${state.fiscalYear}: ${fmtMoney(row.balance_due)}.\n\nSaludos,\nAdministración`);
+  window.open(`mailto:${row.owner_email}?subject=${subject}&body=${body}`, "_blank");
 }
 
 function renderClientModule() {
   syncGlobalYearSelect();
   const container = document.getElementById("moduleContent");
   const fin = computeFinancials();
-  const { ws, year, yearTx, closure, openingBank, totalCredits, totalDebits, currentBankBalance, yearPayables, totalPayables, cxcRows, totalReceivables } = fin;
+  const { ws, year, yearTx, yearCash, cashOpening, totalCredits, totalDebits, currentBankBalance, yearPayables, totalPayables, cxcRows, totalReceivables } = fin;
 
   if (state.activeModule === "dashboard") {
     container.innerHTML = `
       <div class="page-header"><h2>Resumen Contable · ${ws?.name || "Condominio"} (${year})</h2></div>
       <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">Saldo Banco Inicial (${year})</div><div class="kpi-value">${fmtMoney(openingBank)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Saldo Inicial Cajas/Bancos</div><div class="kpi-value">${fmtMoney(cashOpening)}</div></div>
         <div class="kpi-card"><div class="kpi-label">Ingresos ${year}</div><div class="kpi-value">${fmtMoney(totalCredits)}</div></div>
         <div class="kpi-card"><div class="kpi-label">Egresos ${year}</div><div class="kpi-value">${fmtMoney(totalDebits)}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Saldo Banco Final</div><div class="kpi-value">${fmtMoney(currentBankBalance)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Saldo Final Cajas/Bancos</div><div class="kpi-value">${fmtMoney(currentBankBalance)}</div></div>
         <div class="kpi-card"><div class="kpi-label">Cuentas por Cobrar (CxC)</div><div class="kpi-value">${fmtMoney(totalReceivables)}</div></div>
         <div class="kpi-card"><div class="kpi-label">Cuentas por Pagar (CxP)</div><div class="kpi-value">${fmtMoney(totalPayables)}</div></div>
       </div>
       <div class="panel-box">
-        <h3>Movimientos del Año ${year} (${yearTx.length} registros)</h3>
-        <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Concepto</th><th>Detalle</th><th>Categoría</th><th class="num">Débito</th><th class="num">Crédito</th></tr></thead><tbody>
-          ${yearTx.slice(0, 25).map((t) => `<tr><td>${t.tx_date}</td><td>${t.concept}</td><td>${t.detail || ""}</td><td>${t.category}</td><td class="num">${fmtMoney(t.debit)}</td><td class="num">${fmtMoney(t.credit)}</td></tr>`).join("") || `<tr><td colspan="6">Año ${year} sin movimientos.</td></tr>`}
+        <h3>Resumen de Cajas, Reservas y Bancos (${year})</h3>
+        <div class="table-wrap"><table><thead><tr><th>Cuenta / Reserva</th><th>Tipo</th><th class="num">Saldo Inicial</th><th class="num">Saldo Actual</th></tr></thead><tbody>
+          ${yearCash.map((c) => `<tr><td><strong>${c.name}</strong></td><td>${c.account_kind}</td><td class="num">${fmtMoney(c.opening_balance)}</td><td class="num">${fmtMoney(c.current_balance)}</td></tr>`).join("") || `<tr><td colspan="4">Sin cajas configuradas para ${year}.</td></tr>`}
         </tbody></table></div>
       </div>`;
     return;
   }
 
-  if (state.activeModule === "units") {
-    const uyMap = new Map(state.unitYears.filter((uy) => Number(uy.fiscal_year) === year).map((uy) => [uy.unit_id, uy]));
+  if (state.activeModule === "cashAccounts") {
     container.innerHTML = `
-      <div class="page-header"><h2>Unidades y Alícuotas · Vigencia ${year} (${uyMap.size} activas / ${state.units.length} maestras)</h2></div>
+      <div class="page-header"><h2>Cajas, Reservas y Bancos · ${year}</h2></div>
       <div class="panel-box">
-        <h3>Registrar Unidad y Activar en Año ${year}</h3>
-        <form id="unitForm" class="form-grid">
-          <label>Unidad <input type="text" id="unitCode" required placeholder="Ej. 1A" /></label>
-          <label>Copropietario <input type="text" id="unitOwner" required placeholder="Nombre completo" /></label>
-          <label>Cuota Mensual ${year} <input type="number" step="0.01" id="unitFee" required value="0.00" /></label>
-          <label>Saldo Inicial ${year} <input type="number" step="0.01" id="unitOpening" value="0.00" /></label>
-          <button type="submit" class="btn btn-success">Guardar en ${year}</button>
+        <form id="cashForm" class="form-grid">
+          <label>Nombre <input type="text" id="cashName" required placeholder="Ej. Reserva legal 2025" /></label>
+          <label>Tipo <select id="cashKind"><option value="banco">banco</option><option value="caja">caja</option><option value="reserva">reserva</option><option value="inversion">inversion</option><option value="tdc">tdc</option></select></label>
+          <label>Saldo Inicial ${year} <input type="number" step="0.01" id="cashOpen" required value="0.00" /></label>
+          <button type="submit" class="btn btn-success">Guardar Caja/Cuenta</button>
         </form>
       </div>
-      <div class="panel-box"><div class="table-wrap"><table><thead><tr><th>Unidad</th><th>Copropietario</th><th class="num">Cuota ${year}</th><th class="num">Saldo Inicial ${year}</th><th>Estado ${year}</th></tr></thead><tbody>
-        ${state.units.map((u) => {
-          const uy = uyMap.get(u.id);
-          return `<tr><td><strong>${u.unit_code}</strong></td><td>${u.owner_name}</td><td class="num">${uy ? fmtMoney(uy.monthly_fee) : "-"}</td><td class="num">${uy ? fmtMoney(uy.opening_receivable) : "-"}</td><td>${uy ? "Activa" : "Sin vigencia"}</td></tr>`;
-        }).join("") || `<tr><td colspan="5">Sin unidades registradas.</td></tr>`}
+      <div class="panel-box"><div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Tipo</th><th class="num">Inicial</th><th class="num">Actual</th></tr></thead><tbody>
+        ${yearCash.map((c) => `<tr><td><strong>${c.name}</strong></td><td>${c.account_kind}</td><td class="num">${fmtMoney(c.opening_balance)}</td><td class="num">${fmtMoney(c.current_balance)}</td></tr>`).join("")}
+      </tbody></table></div></div>`;
+    document.getElementById("cashForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = document.getElementById("cashName").value.trim();
+      const kind = document.getElementById("cashKind").value;
+      const openVal = parseFloat(document.getElementById("cashOpen").value || "0");
+      const { error } = await sb.from("condo_cash_accounts").upsert({
+        workspace_id: state.activeWorkspaceId, fiscal_year: year, name, account_kind: kind,
+        opening_balance: openVal, current_balance: openVal
+      }, { onConflict: "workspace_id,fiscal_year,name" });
+      if (error) { alert(error.message); return; }
+      await loadWorkspaceData();
+      renderClientModule();
+    });
+    return;
+  }
+
+  if (state.activeModule === "alicuotas") {
+    const monthNum = Number(state.reportMonth || 1);
+    const monthName = MONTHS[monthNum - 1] || "ENERO";
+    const rows = state.units.map((u) => {
+      const uy = state.unitYears.find((x) => x.unit_id === u.id && Number(x.fiscal_year) === year);
+      const pay = state.alicuotaPayments.find((p) => p.unit_id === u.id && Number(p.fiscal_year) === year && Number(p.month_num) === monthNum);
+      const due = pay ? Number(pay.amount_due) : Number(uy?.monthly_fee || 0);
+      const paid = pay ? Number(pay.amount_paid) : 0;
+      const balance_due = Math.max(0, due - paid);
+      return {
+        unit_id: u.id, unit_code: u.unit_code, owner_name: u.owner_name, owner_email: u.owner_email || "",
+        due, paid, balance_due,
+        payment_method: pay?.payment_method || u.default_payment_method || "transferencia",
+        reference_number: pay?.reference_number || "",
+        notes: pay?.notes || ""
+      };
+    });
+
+    container.innerHTML = `
+      <div class="page-header">
+        <h2>Pago de Alícuotas y Alertas · ${year}</h2>
+        <select id="aliMonthSel">${MONTHS.map((m, i) => `<option value="${i + 1}" ${monthNum === i + 1 ? "selected" : ""}>${m}</option>`).join("")}</select>
+      </div>
+      <div class="panel-box">
+        <form id="aliPayForm" class="form-grid">
+          <label>Propietario / Unidad (fijo)
+            <select id="aliUnitId">${state.units.map((u) => `<option value="${u.id}">${u.unit_code} - ${u.owner_name}</option>`).join("")}</select>
+          </label>
+          <label>Cuota Mes <input type="number" step="0.01" id="aliDue" required value="0.00" /></label>
+          <label>Monto Pagado <input type="number" step="0.01" id="aliPaid" required value="0.00" /></label>
+          <label>Medio <select id="aliMethod"><option value="transferencia">transferencia</option><option value="efectivo">efectivo</option><option value="deposito">deposito</option><option value="cheque">cheque</option></select></label>
+          <label>Nro. Transferencia / Recibo <input type="text" id="aliRef" placeholder="Ej. 77498318" /></label>
+          <label>Detalle <input type="text" id="aliNotes" placeholder="Observación de asignación" /></label>
+          <button type="submit" class="btn btn-success">Registrar Pago</button>
+        </form>
+      </div>
+      <div class="panel-box"><div class="table-wrap"><table><thead><tr><th>Unidad</th><th>Copropietario</th><th>Correo</th><th class="num">Cuota</th><th class="num">Pagado</th><th class="num">Pendiente</th><th>Medio / Ref</th><th>Alerta</th></tr></thead><tbody>
+        ${rows.map((r) => `<tr>
+          <td><strong>${r.unit_code}</strong></td><td>${r.owner_name}</td><td>${r.owner_email || "-"}</td>
+          <td class="num">${fmtMoney(r.due)}</td><td class="num">${fmtMoney(r.paid)}</td>
+          <td class="num" style="color:${r.balance_due > 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(r.balance_due)}</td>
+          <td>${r.payment_method} ${r.reference_number ? `#${r.reference_number}` : ""}</td>
+          <td>${r.balance_due > 0 ? `<button type="button" class="btn btn-dark" style="padding:4px 8px;font-size:11px;" data-alert-unit="${r.unit_id}">✉️ Correo</button>` : "✓"}</td>
+        </tr>`).join("")}
       </tbody></table></div></div>`;
 
-    document.getElementById("unitForm")?.addEventListener("submit", async (e) => {
+    document.getElementById("aliMonthSel")?.addEventListener("change", (e) => { state.reportMonth = Number(e.target.value); renderClientModule(); });
+    document.getElementById("aliPayForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const code = document.getElementById("unitCode").value.trim();
-      const owner = document.getElementById("unitOwner").value.trim();
-      const fee = parseFloat(document.getElementById("unitFee").value || "0");
-      const opening = parseFloat(document.getElementById("unitOpening").value || "0");
+      const unitId = document.getElementById("aliUnitId").value;
+      const due = parseFloat(document.getElementById("aliDue").value || "0");
+      const paid = parseFloat(document.getElementById("aliPaid").value || "0");
+      const method = document.getElementById("aliMethod").value;
+      const ref = document.getElementById("aliRef").value.trim();
+      const notes = document.getElementById("aliNotes").value.trim();
+      const unit = state.units.find((u) => u.id === unitId);
 
-      let unit = state.units.find((u) => u.unit_code.toUpperCase() === code.toUpperCase());
-      if (!unit) {
-        const { data, error } = await sb.from("condo_units").insert({
-          workspace_id: state.activeWorkspaceId, unit_code: code, owner_name: owner
-        }).select().single();
-        if (error) { alert(error.message); return; }
-        unit = data;
+      const { error } = await sb.from("condo_alicuota_payments").upsert({
+        workspace_id: state.activeWorkspaceId, unit_id: unitId, fiscal_year: year, month_num: monthNum,
+        amount_due: due, amount_paid: paid, payment_method: method, reference_number: ref,
+        paid_date: `${year}-${String(monthNum).padStart(2, "0")}-10`, notes
+      }, { onConflict: "workspace_id,unit_id,fiscal_year,month_num" });
+      if (error) { alert(error.message); return; }
+
+      if (paid > 0) {
+        await sb.from("condo_transactions").insert({
+          workspace_id: state.activeWorkspaceId, created_by: state.user.id,
+          tx_date: `${year}-${String(monthNum).padStart(2, "0")}-10`, month_label: monthName, fiscal_year: year,
+          category: "INGRESOS", concept: `ALICUOTA ${monthName} (${method.toUpperCase()})`,
+          detail: `${unit?.unit_code || ""}_${unit?.owner_name || ""} ${ref ? "REF " + ref : ""}`.trim(),
+          account_label: "Alicuotas Condominio", rubric_group: "1. Ingresos Ordinarios", rubric_sub: "1.1. Expensa Mensual",
+          payment_method: method, doc_number: ref, debit: 0, credit: paid
+        });
       }
-
-      const { error: uyErr } = await sb.from("condo_unit_years").upsert({
-        workspace_id: state.activeWorkspaceId, unit_id: unit.id, fiscal_year: year,
-        monthly_fee: fee, opening_receivable: opening, active: true
-      }, { onConflict: "workspace_id,unit_id,fiscal_year" });
-      if (uyErr) { alert(uyErr.message); return; }
-
-      await loadWorkspaceData();
-      renderClientModule();
-    });
-    return;
-  }
-
-  if (state.activeModule === "transactions") {
-    container.innerHTML = `
-      <div class="page-header"><h2>Ingresos y Gastos · ${ws?.name || "Condominio"} (${year})</h2></div>
-      <div class="panel-box">
-        <form id="txForm" class="form-grid">
-          <label>Fecha <input type="date" id="txDate" required value="${year}-01-10" /></label>
-          <label>Categoría <select id="txCategory"><option value="INGRESOS">INGRESOS</option><option value="GASTOS">GASTOS</option></select></label>
-          <label>Concepto <input type="text" id="txConcept" required /></label>
-          <label>Detalle / Unidad <input type="text" id="txDetail" /></label>
-          <label>Cuenta <input type="text" id="txAccountLabel" list="accountDatalist" /></label>
-          <datalist id="accountDatalist">${state.accounts.map((a) => `<option value="${a.code} - ${a.name}"></option>`).join("")}</datalist>
-          <label>Débito <input type="number" step="0.01" id="txDebit" value="0.00" /></label>
-          <label>Crédito <input type="number" step="0.01" id="txCredit" value="0.00" /></label>
-          <button type="submit" class="btn btn-primary">Guardar Movimiento</button>
-        </form>
-      </div>
-      <div class="panel-box"><div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Categoría</th><th>Concepto</th><th>Detalle</th><th>Cuenta</th><th class="num">Débito</th><th class="num">Crédito</th></tr></thead><tbody>
-        ${yearTx.map((t) => `<tr><td>${t.tx_date}</td><td>${t.category}</td><td>${t.concept}</td><td>${t.detail || ""}</td><td>${t.account_label || ""}</td><td class="num">${fmtMoney(t.debit)}</td><td class="num">${fmtMoney(t.credit)}</td></tr>`).join("") || `<tr><td colspan="7">Sin movimientos en ${year}.</td></tr>`}
-      </tbody></table></div></div>`;
-
-    document.getElementById("txForm")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const txDate = document.getElementById("txDate").value;
-      const dt = new Date(`${txDate}T12:00:00`);
-      const months = ["ENERO","FEBRERO","MARZO","ABRIL","MAYO","JUNIO","JULIO","AGOSTO","SEPTIEMBRE","OCTUBRE","NOVIEMBRE","DICIEMBRE"];
-      const { error } = await sb.from("condo_transactions").insert({
-        workspace_id: state.activeWorkspaceId, created_by: state.user.id, tx_date: txDate,
-        month_label: months[dt.getMonth()], fiscal_year: dt.getFullYear(),
-        category: document.getElementById("txCategory").value,
-        concept: document.getElementById("txConcept").value.trim(),
-        detail: document.getElementById("txDetail").value.trim(),
-        account_label: document.getElementById("txAccountLabel").value.trim(),
-        debit: parseFloat(document.getElementById("txDebit").value || "0"),
-        credit: parseFloat(document.getElementById("txCredit").value || "0")
-      });
-      if (error) { alert(error.message); return; }
-      await loadWorkspaceData();
-      renderClientModule();
-    });
-    return;
-  }
-
-  if (state.activeModule === "receivables") {
-    container.innerHTML = `
-      <div class="page-header"><h2>Cartera y Cuentas por Cobrar · ${ws?.name || "Condominio"} (${year})</h2></div>
-      <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">Total Cartera / CxC (${year})</div><div class="kpi-value">${fmtMoney(totalReceivables)}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Unidades con Vigencia ${year}</div><div class="kpi-value">${cxcRows.length}</div></div>
-      </div>
-      <div class="panel-box"><div class="table-wrap"><table><thead><tr><th>Unidad</th><th>Copropietario</th><th class="num">Saldo Inicial</th><th class="num">Pagos ${year}</th><th class="num">Saldo Final</th></tr></thead><tbody>
-        ${cxcRows.map((r) => `<tr><td><strong>${r.unit_code}</strong></td><td>${r.owner_name}</td><td class="num">${fmtMoney(r.opening)}</td><td class="num">${fmtMoney(r.payments)}</td><td class="num"><strong>${fmtMoney(r.balance)}</strong></td></tr>`).join("") || `<tr><td colspan="5">Sin vigencia de unidades en ${year}.</td></tr>`}
-      </tbody></table></div></div>`;
-    return;
-  }
-
-  if (state.activeModule === "payables") {
-    container.innerHTML = `
-      <div class="page-header"><h2>Cuentas por Pagar · ${ws?.name || "Condominio"} (${year})</h2></div>
-      <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">Total Adeudo Pendiente ${year}</div><div class="kpi-value">${fmtMoney(totalPayables)}</div></div>
-      </div>
-      <div class="panel-box">
-        <form id="cxpForm" class="form-grid">
-          <label>Fecha <input type="date" id="cxpDate" required value="${year}-03-20" /></label>
-          <label>Proveedor / Empleado <input type="text" id="cxpVendor" required /></label>
-          <label>Rubro <input type="text" id="cxpRubro" required /></label>
-          <label>Nro. Factura <input type="text" id="cxpInvoice" /></label>
-          <label>Detalle <input type="text" id="cxpDetail" /></label>
-          <label>Valor USD <input type="number" step="0.01" id="cxpAmount" required /></label>
-          <button type="submit" class="btn btn-primary">Registrar CxP</button>
-        </form>
-      </div>
-      <div class="panel-box"><div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Proveedor</th><th>Rubro</th><th>Factura</th><th>Detalle</th><th class="num">Valor</th><th>Estado</th><th>Acción</th></tr></thead><tbody>
-        ${yearPayables.map((p) => `<tr><td>${p.tx_date}</td><td><strong>${p.vendor}</strong></td><td>${p.rubro}</td><td>${p.invoice_no || ""}</td><td>${p.detail || ""}</td><td class="num">${fmtMoney(p.amount)}</td><td>${p.status}</td>
-        <td>${p.status !== "pagada" ? `<button type="button" class="btn btn-success" style="padding:4px 8px;font-size:11px;" data-pay-cxp="${p.id}">Marcar Pagada</button>` : "✓"}</td></tr>`).join("") || `<tr><td colspan="8">Sin cuentas por pagar en ${year}.</td></tr>`}
-      </tbody></table></div></div>`;
-
-    document.getElementById("cxpForm")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const dateVal = document.getElementById("cxpDate").value;
-      const { error } = await sb.from("condo_payables").insert({
-        workspace_id: state.activeWorkspaceId,
-        fiscal_year: Number(dateVal.slice(0, 4)) || year,
-        tx_date: dateVal,
-        vendor: document.getElementById("cxpVendor").value.trim(),
-        rubro: document.getElementById("cxpRubro").value.trim(),
-        invoice_no: document.getElementById("cxpInvoice").value.trim(),
-        detail: document.getElementById("cxpDetail").value.trim(),
-        amount: parseFloat(document.getElementById("cxpAmount").value || "0"),
-        status: "pendiente"
-      });
-      if (error) { alert(error.message); return; }
       await loadWorkspaceData();
       renderClientModule();
     });
 
-    container.querySelectorAll("[data-pay-cxp]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const { error } = await sb.from("condo_payables").update({ status: "pagada" }).eq("id", btn.dataset.payCxp);
-        if (error) { alert(error.message); return; }
-        await loadWorkspaceData();
-        renderClientModule();
+    container.querySelectorAll("[data-alert-unit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const row = rows.find((x) => x.unit_id === btn.dataset.alertUnit);
+        if (row) sendMorosidadEmailAlert(row, monthName);
       });
-    });
-    return;
-  }
-
-  if (state.activeModule === "reconciliation") {
-    const stmt = state.bankStatementEnding !== null ? state.bankStatementEnding : currentBankBalance;
-    const diff = stmt - currentBankBalance;
-    container.innerHTML = `
-      <div class="page-header"><h2>Cuadre Bancario · ${ws?.name || "Condominio"} (${year})</h2></div>
-      <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">Saldo Inicial</div><div class="kpi-value">${fmtMoney(openingBank)}</div></div>
-        <div class="kpi-card"><div class="kpi-label">(+) Ingresos</div><div class="kpi-value">${fmtMoney(totalCredits)}</div></div>
-        <div class="kpi-card"><div class="kpi-label">(-) Egresos</div><div class="kpi-value">${fmtMoney(totalDebits)}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Saldo en Libros</div><div class="kpi-value">${fmtMoney(currentBankBalance)}</div></div>
-      </div>
-      <div class="panel-box">
-        <div class="form-grid">
-          <label>Saldo Estado de Cuenta Bancario <input type="number" step="0.01" id="bankStmtInput" value="${stmt.toFixed(2)}" /></label>
-          <button type="button" class="btn btn-primary" id="calcReconBtn">Conciliar</button>
-          <div><strong>Diferencia:</strong> <span style="font-size:18px;font-weight:800;color:${Math.abs(diff) <= 0.01 ? "#15803d" : "#b91c1c"};">${fmtMoney(diff)} ${Math.abs(diff) <= 0.01 ? "✓ Cuadrado" : ""}</span></div>
-        </div>
-      </div>`;
-    document.getElementById("calcReconBtn")?.addEventListener("click", () => {
-      state.bankStatementEnding = parseFloat(document.getElementById("bankStmtInput").value || "0");
-      renderClientModule();
     });
     return;
   }
 
   if (state.activeModule === "reports") {
-    const projected = currentBankBalance + totalReceivables - totalPayables;
+    const ingMap = groupByRubric(yearTx, "INGRESOS");
+    const egrMap = groupByRubric(yearTx, "GASTOS");
+    const projectedExact = currentBankBalance + totalReceivables - totalPayables;
+
+    const renderGroupRows = (map) => Array.from(map.entries()).map(([grp, g]) => `
+      <tr><td><strong>${grp}</strong></td><td class="num"><strong>${fmtMoney(g.total)}</strong></td><td class="num"><strong>${fmtMoney(g.total)}</strong></td></tr>
+      ${Array.from(g.subs.entries()).map(([sub, val]) => `<tr><td style="padding-left:24px;">· ${sub}</td><td class="num">${fmtMoney(val)}</td><td class="num">${fmtMoney(val)}</td></tr>`).join("")}
+    `).join("") || `<tr><td colspan="3">Sin registros en ${year}.</td></tr>`;
+
     container.innerHTML = `
       <div class="page-header">
-        <h2>Balance y Anexos · ${ws?.name || "Condominio"} (${year})</h2>
+        <h2>Reportes Contables · ${ws?.name || "Condominio"} (${year})</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-success" id="closeYearBtn">🔒 Cerrar ${year} y Crear Base ${year + 1}</button>
+          <button type="button" class="btn btn-success" id="closeYearFullBtn">🔒 Cerrar ${year} y Crear Base ${year + 1}</button>
           <button type="button" class="btn btn-dark" onclick="window.print()">🖨️ Imprimir / PDF</button>
         </div>
       </div>
+
       <div class="panel-box">
+        <h3>Reporte de Ingresos y Egresos (${year})</h3>
+        <div class="table-wrap"><table><thead><tr><th>Tipo Rubro</th><th class="num">Período ${year}</th><th class="num">Total</th></tr></thead><tbody>
+          <tr><td colspan="3"><strong>INGRESOS</strong></td></tr>
+          ${renderGroupRows(ingMap)}
+          <tr><td><strong>TOTAL INGRESOS</strong></td><td class="num"><strong>${fmtMoney(totalCredits)}</strong></td><td class="num"><strong>${fmtMoney(totalCredits)}</strong></td></tr>
+          <tr><td colspan="3"><strong>EGRESOS</strong></td></tr>
+          ${renderGroupRows(egrMap)}
+          <tr><td><strong>TOTAL EGRESOS</strong></td><td class="num"><strong>${fmtMoney(totalDebits)}</strong></td><td class="num"><strong>${fmtMoney(totalDebits)}</strong></td></tr>
+        </tbody></table></div>
+      </div>
+
+      <div class="panel-box">
+        <h3>Resumen del Informe Económico y Cajas (${year})</h3>
         <table><tbody>
-          <tr><td>Saldo Inicial en Cajas / Bancos</td><td class="num"><strong>${fmtMoney(openingBank)}</strong></td></tr>
-          <tr><td>(+) Total Ingresos del Período</td><td class="num">${fmtMoney(totalCredits)}</td></tr>
-          <tr><td>(-) Total Egresos del Período</td><td class="num">${fmtMoney(totalDebits)}</td></tr>
-          <tr><td>Saldo Final en Cajas / Bancos</td><td class="num"><strong>${fmtMoney(currentBankBalance)}</strong></td></tr>
-          <tr><td>(+) Total Cuotas Pendientes de Cobro (CxC)</td><td class="num">${fmtMoney(totalReceivables)}</td></tr>
-          <tr><td>(-) Total Adeudo a Proveedores (CxP)</td><td class="num">${fmtMoney(totalPayables)}</td></tr>
-          <tr><td><strong>SALDO PROYECTADO</strong></td><td class="num"><strong>${fmtMoney(projected)}</strong></td></tr>
+          <tr><td>Saldo inicial</td><td class="num"><strong>${fmtMoney(cashOpening)}</strong></td></tr>
+          <tr><td>(+) Total Ingresos</td><td class="num">${fmtMoney(totalCredits)}</td></tr>
+          <tr><td>(-) Total Egresos</td><td class="num">${fmtMoney(totalDebits)}</td></tr>
+          <tr><td><strong>Saldo final / Disponible</strong></td><td class="num"><strong>${fmtMoney(currentBankBalance)}</strong></td></tr>
+          <tr><td>Cuentas por cobrar (CxC)</td><td class="num">${fmtMoney(totalReceivables)}</td></tr>
+          <tr><td>Cuentas por pagar (CxP)</td><td class="num">${fmtMoney(totalPayables)}</td></tr>
+          <tr><td><strong>SALDO PROYECTADO (Banco + CxC - CxP)</strong></td><td class="num"><strong>${fmtMoney(projectedExact)}</strong></td></tr>
         </tbody></table>
-        <div style="margin-top:10px;font-size:12.5px;color:#475569;">Estado del ejercicio ${year}: <strong>${closure?.is_closed ? "Cerrado" : "Abierto"}</strong></div>
+      </div>
+
+      <div class="panel-box">
+        <h3>Cuentas por Cobrar Desglosadas (${year})</h3>
+        <div class="table-wrap"><table><thead><tr><th>Unidad</th><th class="num">Cuota Extra Combustible</th><th class="num">Expensa Mensual</th><th class="num">Multas</th><th class="num">Total General</th></tr></thead><tbody>
+          ${cxcRows.map((r) => `<tr><td>${r.unit_code}</td><td class="num">${fmtMoney(r.fuel)}</td><td class="num">${fmtMoney(r.monthly)}</td><td class="num">${fmtMoney(r.late)}</td><td class="num"><strong>${fmtMoney(r.total)}</strong></td></tr>`).join("")}
+          <tr><td><strong>Total general</strong></td><td class="num"><strong>${fmtMoney(cxcRows.reduce((a,r)=>a+r.fuel,0))}</strong></td><td class="num"><strong>${fmtMoney(cxcRows.reduce((a,r)=>a+r.monthly,0))}</strong></td><td class="num"><strong>${fmtMoney(cxcRows.reduce((a,r)=>a+r.late,0))}</strong></td><td class="num"><strong>${fmtMoney(totalReceivables)}</strong></td></tr>
+        </tbody></table></div>
+      </div>
+
+      <div class="panel-box">
+        <h3>Cuentas por Pagar Pendientes (${year})</h3>
+        <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Proveedor / Empleado</th><th>Rubro</th><th>Nro. Factura</th><th>Detalle</th><th class="num">Valor</th></tr></thead><tbody>
+          ${yearPayables.map((p) => `<tr><td>${p.tx_date}</td><td>${p.vendor}</td><td>${p.rubro}</td><td>${p.invoice_no || ""}</td><td>${p.detail || ""}</td><td class="num">${fmtMoney(p.amount)}</td></tr>`).join("")}
+          <tr><td colspan="5"><strong>Total</strong></td><td class="num"><strong>${fmtMoney(totalPayables)}</strong></td></tr>
+        </tbody></table></div>
       </div>`;
-    document.getElementById("closeYearBtn")?.addEventListener("click", closeCurrentFiscalYear);
+
+    document.getElementById("closeYearFullBtn")?.addEventListener("click", closeCurrentFiscalYearFull);
     return;
   }
 
   if (state.activeModule === "importMatrices") {
     const prev = state.importPreview;
     container.innerHTML = `
-      <div class="page-header"><h2>Importar Matrices · ${ws?.name || "Condominio"}</h2></div>
+      <div class="page-header"><h2>Importar Matrices Contables (CSV / XLSX)</h2></div>
       <div class="panel-box">
         <div class="form-grid">
-          <label>Tipo <select id="importTypeSelect">
-            <option value="transactions" ${state.importType === "transactions" ? "selected" : ""}>Ingresos y Gastos (CSV)</option>
-            <option value="units" ${state.importType === "units" ? "selected" : ""}>Unidades y Vigencia Anual (CSV)</option>
-            <option value="accounts" ${state.importType === "accounts" ? "selected" : ""}>Plan de Cuentas (CSV)</option>
+          <label>Matriz <select id="importTypeSelect">
+            <option value="transactions" ${state.importType === "transactions" ? "selected" : ""}>Ingresos / Gastos / Pago Alícuotas</option>
+            <option value="units" ${state.importType === "units" ? "selected" : ""}>Unidades, Correos y Cartera (CxC)</option>
           </select></label>
-          <label>Año por defecto <select id="importYearSelect">
-            ${FISCAL_YEARS.map((y) => `<option value="${y}" ${Number(state.importYear) === y ? "selected" : ""}>${y}</option>`).join("")}
-          </select></label>
-          <label>Archivo CSV <input type="file" id="importFileInput" accept=".csv,.txt" /></label>
-          <button type="button" class="btn btn-primary" id="validateImportBtn">Validar Vista Previa</button>
+          <label>Año <select id="importYearSelect">${FISCAL_YEARS.map((y) => `<option value="${y}" ${Number(state.importYear)===y?"selected":""}>${y}</option>`).join("")}</select></label>
+          <label>Archivo CSV/XLSX <input type="file" id="importFileInput" accept=".csv,.txt,.xlsx,.xls" /></label>
+          <button type="button" class="btn btn-primary" id="validateImportBtn">Validar</button>
         </div>
-        <textarea id="importCsvText" rows="5" style="width:100%;margin-top:12px;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-family:monospace;"></textarea>
+        <textarea id="importCsvText" rows="6" style="width:100%;margin-top:12px;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-family:monospace;"></textarea>
       </div>
       <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">Filas Válidas</div><div class="kpi-value">${prev.valid.length}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Válidas</div><div class="kpi-value">${prev.valid.length}</div></div>
         <div class="kpi-card"><div class="kpi-label">Errores</div><div class="kpi-value">${prev.errors.length}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Suma Débitos</div><div class="kpi-value">${fmtMoney(prev.totalDebit)}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Suma Créditos</div><div class="kpi-value">${fmtMoney(prev.totalCredit)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Débitos</div><div class="kpi-value">${fmtMoney(prev.totalDebit)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Créditos</div><div class="kpi-value">${fmtMoney(prev.totalCredit)}</div></div>
       </div>
       <button type="button" class="btn btn-success" id="commitImportBtn" ${prev.valid.length ? "" : "disabled"}>Guardar en Supabase</button>`;
 
@@ -709,9 +596,17 @@ function renderClientModule() {
     document.getElementById("importFileInput")?.addEventListener("change", async (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
-      const text = await f.text();
-      document.getElementById("importCsvText").value = text;
-      state.importPreview = validateAndBuildImportPreview(text, state.importType, state.importYear);
+      if (/\.xlsx?$/i.test(f.name) && window.XLSX) {
+        const buf = await f.arrayBuffer();
+        const wb = window.XLSX.read(buf, { type: "array" });
+        const csvAll = wb.SheetNames.map((s) => window.XLSX.utils.sheet_to_csv(wb.Sheets[s])).join("\n");
+        document.getElementById("importCsvText").value = csvAll;
+        state.importPreview = validateAndBuildImportPreview(csvAll, state.importType, state.importYear);
+      } else {
+        const text = await f.text();
+        document.getElementById("importCsvText").value = text;
+        state.importPreview = validateAndBuildImportPreview(text, state.importType, state.importYear);
+      }
       renderClientModule();
     });
     document.getElementById("validateImportBtn")?.addEventListener("click", () => {
@@ -724,22 +619,20 @@ function renderClientModule() {
       if (state.importType === "transactions") {
         const { error } = await sb.from("condo_transactions").insert(state.importPreview.valid);
         if (error) { alert(error.message); return; }
-      } else if (state.importType === "accounts") {
-        const { error } = await sb.from("condo_accounts").insert(state.importPreview.valid);
-        if (error) { alert(error.message); return; }
       } else {
-        for (const row of state.importPreview.valid) {
-          let unit = state.units.find((u) => u.unit_code.toUpperCase() === row.unit_code.toUpperCase());
+        for (const r of state.importPreview.valid) {
+          let unit = state.units.find((u) => u.unit_code.toUpperCase() === r.unit_code.toUpperCase());
           if (!unit) {
             const { data, error } = await sb.from("condo_units").insert({
-              workspace_id: state.activeWorkspaceId, unit_code: row.unit_code, owner_name: row.owner_name
+              workspace_id: state.activeWorkspaceId, unit_code: r.unit_code, owner_name: r.owner_name, owner_email: r.owner_email
             }).select().single();
             if (error) { alert(error.message); return; }
             unit = data;
           }
           const { error: uyErr } = await sb.from("condo_unit_years").upsert({
-            workspace_id: state.activeWorkspaceId, unit_id: unit.id, fiscal_year: row.fiscal_year,
-            monthly_fee: row.monthly_fee, opening_receivable: row.opening_receivable, active: true
+            workspace_id: state.activeWorkspaceId, unit_id: unit.id, fiscal_year: r.fiscal_year,
+            monthly_fee: r.monthly_fee, opening_receivable: r.monthly_fee_due,
+            fuel_fee_due: r.fuel_fee_due, monthly_fee_due: r.monthly_fee_due, late_fee_due: r.late_fee_due, active: true
           }, { onConflict: "workspace_id,unit_id,fiscal_year" });
           if (uyErr) { alert(uyErr.message); return; }
         }
@@ -747,38 +640,7 @@ function renderClientModule() {
       state.importPreview = { valid: [], errors: [], totalDebit: 0, totalCredit: 0 };
       await loadWorkspaceData();
       renderClientModule();
-      alert("Importación guardada en Supabase.");
-    });
-    return;
-  }
-
-  if (state.activeModule === "accounts") {
-    container.innerHTML = `
-      <div class="page-header"><h2>Plan de Cuentas (${state.accounts.length})</h2></div>
-      <div class="panel-box">
-        <form id="newAccountForm" class="form-grid">
-          <label>Código <input type="text" id="accCode" required /></label>
-          <label>Nombre <input type="text" id="accName" required /></label>
-          <label>Tipo <select id="accType"><option value="activo">activo</option><option value="pasivo">pasivo</option><option value="ingreso">ingreso</option><option value="gasto">gasto</option></select></label>
-          <label>Naturaleza <select id="accNature"><option value="deudora">deudora</option><option value="acreedora">acreedora</option></select></label>
-          <button type="submit" class="btn btn-success">Crear Cuenta</button>
-        </form>
-      </div>
-      <div class="panel-box"><div class="table-wrap"><table><thead><tr><th>Código</th><th>Cuenta</th><th>Tipo</th><th>Naturaleza</th></tr></thead><tbody>
-        ${state.accounts.map((a) => `<tr><td><strong>${a.code}</strong></td><td>${a.name}</td><td>${a.account_type}</td><td>${a.nature}</td></tr>`).join("")}
-      </tbody></table></div></div>`;
-    document.getElementById("newAccountForm")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const { error } = await sb.from("condo_accounts").insert({
-        workspace_id: state.activeWorkspaceId,
-        code: document.getElementById("accCode").value.trim(),
-        name: document.getElementById("accName").value.trim().toUpperCase(),
-        account_type: document.getElementById("accType").value,
-        nature: document.getElementById("accNature").value
-      });
-      if (error) { alert(error.message); return; }
-      await loadWorkspaceData();
-      renderClientModule();
+      alert("Matriz importada y cuadrada en Supabase.");
     });
   }
 }
@@ -786,19 +648,13 @@ function renderClientModule() {
 async function loadAdminLicenses() {
   const { data } = await sb.rpc("admin_list_condo_licenses");
   state.adminLicenses = data || [];
-  const now = Date.now();
-  const threeDays = 3 * 24 * 60 * 60 * 1000;
-  document.getElementById("cntAll").textContent = `Todas: ${state.adminLicenses.length}`;
-  document.getElementById("cntPending").textContent = `Pendientes: ${state.adminLicenses.filter((x) => x.status === "pending_payment").length}`;
-  document.getElementById("cntExpiring").textContent = `Por vencer: ${state.adminLicenses.filter((x) => { const d = new Date(x.expires_at).getTime() - now; return d >= 0 && d <= threeDays && x.status !== "expired"; }).length}`;
-  document.getElementById("cntExpired").textContent = `Vencidas: ${state.adminLicenses.filter((x) => x.status === "expired" || new Date(x.expires_at).getTime() < now).length}`;
 }
 
 function renderAdminView() {
   document.getElementById("moduleContent").innerHTML = `
     <div class="page-header"><h2>License Management Console · ${PROJECT_SLUG}</h2></div>
     <div class="panel-box"><div class="table-wrap"><table><thead><tr><th>Condominio</th><th>Correo</th><th>Plan</th><th>Estado</th><th>Vencimiento</th><th class="num">Monto</th></tr></thead><tbody>
-      ${state.adminLicenses.map((r) => `<tr><td><strong>${r.workspace_name}</strong></td><td>${r.owner_email}</td><td>${r.plan_code}</td><td>${r.status}</td><td>${(r.expires_at || "").slice(0, 10)}</td><td class="num">${fmtMoney(r.amount_usd)}</td></tr>`).join("")}
+      ${state.adminLicenses.map((r) => `<tr><td><strong>${r.workspace_name}</strong></td><td>${r.owner_email}</td><td>${r.plan_code}</td><td>${r.status}</td><td>${(r.expires_at||"").slice(0,10)}</td><td class="num">${fmtMoney(r.amount_usd)}</td></tr>`).join("")}
     </tbody></table></div></div>`;
 }
 
@@ -811,24 +667,12 @@ function initNavigation() {
       renderClientModule();
     });
   });
-  document.querySelectorAll("#adminSidebarSection .nav-item").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      document.querySelectorAll("#adminSidebarSection .nav-item").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      await loadAdminLicenses();
-      renderAdminView();
-    });
-  });
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
-  if (window.location.hash && window.location.hash.includes("error=")) {
-    history.replaceState(null, "", window.location.pathname + window.location.search);
-  }
   initLandingAndAuthEvents();
   initNavigation();
   initInactivityMonitor();
-
   const { data } = await sb.auth.getSession();
   if (data?.session?.user) {
     state.user = data.session.user;

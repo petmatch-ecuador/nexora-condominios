@@ -3,293 +3,149 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nexora Condominios | Software Contable para Propiedad Horizontal</title>
-  <link rel="stylesheet" href="./styles.css" />
+  <title>Nexora Condominios · Sistema Contable</title>
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Supabase JS v2 -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- SheetJS (lectura directa de .xlsx/.xls/.csv en el navegador) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 <body>
-  <!-- PANTALLA PRINCIPAL COMERCIAL -->
+
+  <!-- ===================== LANDING PAGE ===================== -->
   <div id="landingPage" class="landing-page">
     <header class="landing-header">
-      <div class="container header-inner">
-        <div class="brand-group">
-          <div class="brand-name">NEXORA SUITE</div>
-          <div class="brand-sub">Condominios · Módulo Contable en la Nube</div>
-        </div>
-        <nav class="landing-nav">
-          <a href="#modulos">Módulos</a>
-          <a href="#contabilidad">Módulo Contable</a>
-          <a href="#planes">Planes</a>
-          <a href="#soporte">Soporte</a>
-        </nav>
-        <div class="header-actions">
-          <button type="button" class="btn btn-outline-light" id="openLoginBtn">Iniciar Sesión</button>
-          <button type="button" class="btn btn-primary" id="openDemoHeaderBtn">Demo 3 Días</button>
-        </div>
+      <div class="brand">
+        <span class="brand-logo">NC</span>
+        <span class="brand-name">Nexora Condominios</span>
+      </div>
+      <div class="landing-actions">
+        <button type="button" id="openDemoHeaderBtn" class="btn btn-success">Solicitar Demo (3 días)</button>
+        <button type="button" id="openLoginBtn" class="btn btn-primary">Iniciar Sesión</button>
       </div>
     </header>
 
-    <section class="hero-section">
-      <div class="container hero-inner">
-        <span class="hero-pill">Plataforma Multi-Condominio · Contabilidad por Año Fiscal</span>
-        <h1>Gestión Contable para Condominios<br />Clara, Aislada y Lista para Asamblea</h1>
-        <p class="hero-desc">
-          Centraliza plan de cuentas editable, alícuotas, cartera (CxC), cuentas por pagar (CxP), conciliación bancaria e importación de matrices para cualquier año fiscal.
+    <main class="landing-hero">
+      <div class="hero-content">
+        <h1>Contabilidad automatizada para condominios y edificios</h1>
+        <p>
+          Controla cajas, reservas legales, alícuotas, cartera por cobrar (CxC),
+          cuentas por pagar (CxP), conciliación bancaria, cierre anual y reportes
+          consolidados con carga directa de tus matrices Excel (.xlsx / .csv).
         </p>
         <div class="hero-cta">
-          <button type="button" class="btn btn-primary btn-lg" id="openDemoHeroBtn">Probar Demo Gratis (3 días)</button>
-          <a href="#planes" class="btn btn-light btn-lg">Ver Planes</a>
-          <button type="button" class="btn btn-success btn-lg" data-whatsapp-msg="Hola, deseo cotizar e implementar Nexora Condominios.">Consultar por WhatsApp</button>
+          <button type="button" id="openDemoHeroBtn" class="btn btn-success btn-lg">Probar Demo Gratis</button>
         </div>
       </div>
-    </section>
-
-    <section id="modulos" class="section-white">
-      <div class="container">
-        <div class="section-head">
-          <h2>Arquitectura de Módulos</h2>
-          <p>En esta fase el núcleo activo es el módulo contable multi-ejercicio.</p>
-        </div>
-        <div class="modules-grid">
-          <article class="module-card active-module">
-            <span class="tag-active">Activo · Fase 1</span>
-            <h3>Módulo Contable</h3>
-            <p>Plan de cuentas editable, importación por cualquier año, ingresos y egresos, CxC, CxP, cuadre bancario y PDF.</p>
-          </article>
-          <article class="module-card">
-            <span class="tag-roadmap">Siguiente etapa</span>
-            <h3>Unidades y Gastos Comunes</h3>
-            <p>Padrón de departamentos, locales y bodegas, prorrateo de alícuotas y estados de cuenta.</p>
-          </article>
-          <article class="module-card">
-            <span class="tag-roadmap">Complemento</span>
-            <h3>Conserjería y Seguridad</h3>
-            <p>Bitácora de turnos, control de accesos, encomiendas y novedades operativas.</p>
-          </article>
-          <article class="module-card">
-            <span class="tag-roadmap">Complemento</span>
-            <h3>Comunidad y Remuneraciones</h3>
-            <p>Comunicados, reservas, actas de asamblea y soporte documental de nómina.</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section id="contabilidad" class="section-light">
-      <div class="container preview-grid">
-        <div>
-          <span class="section-tag">Flujo Contable Verificado</span>
-          <h2>Reportes Consolidados sin Mezclar Cajas ni Años</h2>
-          <p class="muted-lead">
-            Cada condominio opera en su propio espacio aislado con un selector global de año fiscal para mantener todos los módulos cuadrados.
-          </p>
-          <ul class="check-list">
-            <li>Plan de cuentas extensible (activo, pasivo, ingreso, gasto).</li>
-            <li>Importación de matrices CSV para cualquier año fiscal.</li>
-            <li>Cuadre bancario y Balance/Anexos listos para imprimir a PDF.</li>
-          </ul>
-        </div>
-        <div class="preview-card">
-          <div class="preview-header">
-            <strong>Plantilla de Reporte Consolidado</strong>
-            <span>Multi-Año</span>
-          </div>
-          <div class="preview-rows">
-            <div class="preview-row"><span>Saldo Inicial (Cajas / Bancos)</span><strong>$0.00</strong></div>
-            <div class="preview-row"><span>(+) Total Ingresos del Período</span><strong>$0.00</strong></div>
-            <div class="preview-row"><span>(-) Total Egresos del Período</span><strong>$0.00</strong></div>
-            <div class="preview-row highlight"><span>Saldo Final Disponible</span><strong>$0.00</strong></div>
-            <div class="preview-row"><span>(+) Cuentas por Cobrar (CxC)</span><strong>$0.00</strong></div>
-            <div class="preview-row"><span>(-) Cuentas por Pagar (CxP)</span><strong>$0.00</strong></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="planes" class="section-white">
-      <div class="container">
-        <div class="section-head">
-          <h2>Planes y Activación</h2>
-          <p>Demo gratuita de 3 días o suscripción mensual por transferencia bancaria.</p>
-        </div>
-        <div class="pricing-grid">
-          <div class="pricing-card">
-            <h3>Plan Esencial</h3>
-            <div class="price-row"><span class="price-amount">$39</span><span class="price-unit">USD / mes</span></div>
-            <ul class="plan-features">
-              <li>1 condominio · hasta 3 usuarios</li>
-              <li>Módulo contable completo (CxC, CxP, Bancos)</li>
-              <li>Importación de matrices multi-año y PDF</li>
-            </ul>
-            <button type="button" class="btn btn-outline-dark full-width" data-whatsapp-msg="Hola, deseo activar el Plan Esencial ($39/mes) de Nexora Condominios.">Seleccionar Plan Esencial</button>
-          </div>
-          <div class="pricing-card featured">
-            <h3>Plan Corporativo</h3>
-            <div class="price-row"><span class="price-amount">$79</span><span class="price-unit">USD / mes</span></div>
-            <ul class="plan-features">
-              <li>Múltiples condominios y usuarios ilimitados</li>
-              <li>Todo lo del Plan Esencial</li>
-              <li>Soporte prioritario y acompañamiento inicial</li>
-            </ul>
-            <button type="button" class="btn btn-dark full-width" data-whatsapp-msg="Hola, deseo activar el Plan Corporativo ($79/mes) de Nexora Condominios.">Seleccionar Plan Corporativo</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="soporte" class="support-section">
-      <div class="container support-grid">
-        <div class="support-info">
-          <div class="support-icon" aria-hidden="true">🛟</div>
-          <h2>Contactar con soporte</h2>
-          <p>¿Alguna duda, migración contable o inconveniente técnico? Estamos listos para ayudarte.</p>
-          <div class="support-actions">
-            <button type="button" class="btn btn-outline-blue btn-lg" id="openDemoSupportBtn">Abrir Demo Guiada ↗</button>
-            <button type="button" class="btn btn-solid-blue btn-lg" id="toggleSupportFormBtn">Escribir a soporte</button>
-          </div>
-          <button type="button" class="link-btn" id="openSupportNewTabBtn">Abrir el formulario en otra pestaña</button>
-        </div>
-
-        <form id="supportForm" class="support-card">
-          <label>
-            Coloca tu correo electrónico aquí*
-            <input type="email" id="supportEmail" required placeholder="administracion@tucondominio.com" />
-          </label>
-          <label>
-            ¿Cuál es la prioridad de tu requerimiento?*
-            <select id="supportPriority" required>
-              <option value="">Selecciona</option>
-              <option value="Baja">Baja · Consulta general</option>
-              <option value="Media">Media · Migración o plan de cuentas</option>
-              <option value="Alta">Alta · Cuadre o acceso bloqueado</option>
-            </select>
-          </label>
-          <label>
-            Coloca un título a tu requerimiento*
-            <input type="text" id="supportTitle" required placeholder="Ej. Solicitud de activación o ajuste contable" />
-          </label>
-          <label>
-            Ingresa tu requerimiento aquí*
-            <textarea id="supportMessage" rows="4" required placeholder="Describe tu condominio, período o consulta..."></textarea>
-          </label>
-          <label>
-            Puedes anexar información adicional aquí (PDF, imágenes, etc.)
-            <input type="file" id="supportFile" accept=".pdf,image/*,.csv,.xlsx" />
-          </label>
-          <button type="submit" class="btn btn-solid-blue full-width">Enviar por WhatsApp / Registrar</button>
-          <div id="supportStatus" class="status-msg hidden"></div>
-        </form>
-      </div>
-    </section>
-
-    <button type="button" class="chat-fab" id="chatFabBtn" aria-label="Abrir asistente de ventas">💬</button>
-    <div id="chatWidget" class="chat-widget hidden" role="dialog" aria-label="Asistente Nexora">
-      <div class="chat-header">
-        <div><strong>Asistente Nexora</strong><span>Ventas e implementación</span></div>
-        <button type="button" id="closeChatBtn" aria-label="Cerrar asistente">×</button>
-      </div>
-      <div class="chat-body">
-        <div class="chat-bubble">¡Hola! ¿En qué te ayudo hoy con el módulo contable para condominios?</div>
-        <div class="chat-options">
-          <button type="button" class="chat-chip" data-whatsapp-msg="Hola, quiero consultar precios de Nexora Condominios.">Consultar precios</button>
-          <button type="button" class="chat-chip" data-whatsapp-msg="Hola, quiero implementar el módulo contable en mi condominio.">Implementar un software</button>
-          <button type="button" class="chat-chip" id="chatOpenDemoBtn">Probar demo de 3 días</button>
-        </div>
-      </div>
-    </div>
+    </main>
   </div>
 
-  <!-- MODAL DE AUTENTICACIÓN -->
-  <div id="authModal" class="modal-backdrop hidden" aria-hidden="true">
-    <div class="auth-card">
-      <button type="button" class="modal-close" id="closeAuthModalBtn" aria-label="Cerrar">×</button>
-      <div class="auth-brand">
-        <span class="brand-badge">NEXORA-CONDOMINIOS</span>
-        <h2 id="authModalTitle">Iniciar Sesión</h2>
+  <!-- ===================== AUTH MODAL ===================== -->
+  <div id="authModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Acceso a Nexora Condominios</h3>
+        <button type="button" id="closeAuthModalBtn" class="modal-close" aria-label="Cerrar">&times;</button>
       </div>
+
       <div class="auth-tabs">
-        <button type="button" class="tab-btn active" data-auth-tab="login">Iniciar Sesión</button>
-        <button type="button" class="tab-btn" data-auth-tab="demo">Crear Demo (3 Días)</button>
+        <button type="button" class="auth-tab active" data-auth-tab="login">Iniciar Sesión</button>
+        <button type="button" class="auth-tab" data-auth-tab="demo">Demo 3 Días</button>
       </div>
-      <form id="loginForm" class="auth-form">
-        <label>Correo electrónico <input type="email" id="loginEmail" required placeholder="correo@condominio.ec" /></label>
-        <label>Contraseña <input type="password" id="loginPassword" required placeholder="••••••••" /></label>
-        <button type="submit" class="btn btn-primary full-width">Ingresar al Sistema</button>
-      </form>
-      <form id="demoForm" class="auth-form hidden">
-        <label>Nombre del Condominio <input type="text" id="demoCondoName" required placeholder="Ej. Conjunto Los Andes" /></label>
-        <label>RUC (opcional) <input type="text" id="demoRuc" placeholder="1790000000001" /></label>
-        <label>Correo electrónico <input type="email" id="demoEmail" required /></label>
-        <label>Contraseña <input type="password" id="demoPassword" minlength="6" required /></label>
-        <label>Saldo Inicial Banco <input type="number" step="0.01" id="demoOpeningBank" value="0.00" /></label>
-        <button type="submit" class="btn btn-success full-width">Activar Demo Gratuita de 3 Días</button>
-      </form>
+
       <div id="authMessage" class="status-msg hidden"></div>
+
+      <form id="loginForm" class="auth-form">
+        <label>Correo electrónico
+          <input type="email" id="loginEmail" required placeholder="usuario@correo.com" />
+        </label>
+        <label>Contraseña
+          <input type="password" id="loginPassword" required placeholder="••••••••" />
+        </label>
+        <button type="submit" class="btn btn-primary full-width">Ingresar</button>
+      </form>
+
+      <form id="demoForm" class="auth-form hidden">
+        <label>Nombre del Condominio / Edificio
+          <input type="text" id="demoCondoName" required placeholder="Ej. Edificio Rocafuerte" />
+        </label>
+        <label>Correo electrónico
+          <input type="email" id="demoEmail" required placeholder="admin@condominio.com" />
+        </label>
+        <label>Contraseña
+          <input type="password" id="demoPassword" required minlength="6" placeholder="Mínimo 6 caracteres" />
+        </label>
+        <button type="submit" class="btn btn-success full-width">Crear Demo de 3 Días</button>
+      </form>
     </div>
   </div>
 
-  <!-- APP SHELL AUTENTICADO -->
+  <!-- ===================== APP SHELL ===================== -->
   <div id="appShell" class="app-shell hidden">
+    <!-- Top Bar (#071426) -->
     <header class="topbar">
       <div class="topbar-left">
-        <span class="topbar-logo">NEXORA-CONDOMINIOS</span>
-        <select id="workspaceSelector" class="ws-select"></select>
-        <label class="global-year-wrap">
-          <span>Año:</span>
-          <select id="globalFiscalYearSelect" class="ws-select">
-            <option value="2020">2020</option>
-            <option value="2021">2021</option>
-            <option value="2022">2022</option>
-            <option value="2023">2023</option>
-            <option value="2024">2024</option>
-            <option value="2025">2025</option>
-            <option value="2026">2026</option>
-            <option value="2027">2027</option>
-          </select>
-        </label>
+        <button type="button" id="mobileMenuBtn" class="mobile-menu-btn" aria-label="Menú">☰</button>
+        <div class="brand">
+          <span class="brand-logo">NC</span>
+          <span class="brand-name">Nexora Condominios</span>
+        </div>
       </div>
-      <div id="adminTopCounters" class="admin-counters hidden">
-        <span class="counter-chip" id="cntAll">Todas: 0</span>
-        <span class="counter-chip warn" id="cntPending">Pendientes: 0</span>
-        <span class="counter-chip soon" id="cntExpiring">Por vencer: 0</span>
-        <span class="counter-chip danger" id="cntExpired">Vencidas: 0</span>
-      </div>
-      <div class="topbar-right">
-        <span id="licenseBadge" class="license-pill">Demo</span>
+
+      <div class="topbar-controls">
+        <select id="workspaceSelector" class="topbar-select" title="Condominio activo"></select>
+        <select id="globalFiscalYearSelect" class="topbar-select" title="Año fiscal"></select>
+        <span id="licenseBadge" class="license-badge">Plan</span>
+        <div id="adminTopCounters" class="admin-counters hidden"></div>
         <span id="userEmailLabel" class="user-email"></span>
-        <button type="button" id="logoutBtn" class="btn btn-outline-light">Cerrar sesión</button>
+        <button type="button" id="logoutBtn" class="btn btn-dark btn-sm">Salir</button>
       </div>
     </header>
 
-    <div id="mainGrid" class="main-grid">
+    <div class="app-body">
+      <!-- Left Sidebar (#0f223d) -->
       <aside id="sidebar" class="sidebar">
-        <nav class="nav-list" id="clientNav">
+        <nav id="clientNav" class="sidebar-nav">
           <button type="button" class="nav-item active" data-module="dashboard">📊 Resumen y KPIs</button>
-          <button type="button" class="nav-item" data-module="accounts">📘 Plan de Cuentas</button>
+          <button type="button" class="nav-item" data-module="cashAccounts">🏦 Cajas y Reservas</button>
           <button type="button" class="nav-item" data-module="units">🏢 Unidades y Alícuotas</button>
-          <button type="button" class="nav-item" data-module="transactions">💳 Ingresos y Gastos</button>
-          <button type="button" class="nav-item" data-module="receivables">📌 Cartera (CxC)</button>
-          <button type="button" class="nav-item" data-module="payables">🧾 Cuentas por Pagar (CxP)</button>
-          <button type="button" class="nav-item" data-module="reconciliation">🏦 Cuadre Banco</button>
-          <button type="button" class="nav-item" data-module="reports">📑 Balance y Anexos</button>
-          <button type="button" class="nav-item" data-module="importMatrices">📥 Importar Matrices</button>
+          <button type="button" class="nav-item" data-module="alicuotas">💳 Pago de Alícuotas</button>
+          <button type="button" class="nav-item" data-module="transactions">🧾 Ingresos y Gastos</button>
+          <button type="button" class="nav-item" data-module="receivables">📥 Cartera (CxC)</button>
+          <button type="button" class="nav-item" data-module="payables">📤 Cuentas por Pagar</button>
+          <button type="button" class="nav-item" data-module="reconciliation">⚖️ Cuadre de Banco</button>
+          <button type="button" class="nav-item" data-module="reports">📄 Balance y Reportes</button>
+          <button type="button" class="nav-item" data-module="importMatrices">📂 Importar Matrices</button>
         </nav>
-        <div id="adminSidebarSection" class="admin-nav hidden">
-          <div class="admin-nav-title">ADMIN CONSOLE</div>
-          <button type="button" class="nav-item active" data-admin-view="licenses">🛡️ License Management Console</button>
-        </div>
-        <div class="sidebar-footer">
-          <div class="cloud-status"><span class="dot-online"></span><span>Supabase RLS</span></div>
-          <small id="sessionTimerLabel">Auto-cierre 60 min</small>
+
+        <div id="adminSidebarSection" class="sidebar-nav hidden">
+          <button type="button" class="nav-item active" data-admin-module="licenses">🔑 Licencias</button>
         </div>
       </aside>
-      <main id="workspaceMain" class="workspace-main">
+
+      <!-- Main Workspace -->
+      <main class="workspace">
         <div id="licenseBanner" class="license-banner hidden"></div>
-        <div id="moduleContent"></div>
+        <div id="moduleContent" class="module-content"></div>
       </main>
     </div>
   </div>
 
-  <script src="./app.js"></script>
+  <script>
+    // Toggle menú móvil
+    document.addEventListener("DOMContentLoaded", () => {
+      const btn = document.getElementById("mobileMenuBtn");
+      const sidebar = document.getElementById("sidebar");
+      if (btn && sidebar) {
+        btn.addEventListener("click", () => sidebar.classList.toggle("open"));
+        sidebar.addEventListener("click", (e) => {
+          if (e.target.closest(".nav-item") && window.innerWidth <= 880) {
+            sidebar.classList.remove("open");
+          }
+        });
+      }
+    });
+  </script>
+  <script src="app.js"></script>
 </body>
 </html>
