@@ -110,19 +110,35 @@ function syncGlobalYearSelect() {
 
 function ensureMyAccountNavItem() {
   const nav = document.getElementById("clientNav");
-  if (!nav || nav.querySelector('[data-module="myAccount"]')) return;
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "nav-item";
-  btn.dataset.module = "myAccount";
-  btn.textContent = "⚙️ Mi Cuenta";
-  btn.addEventListener("click", () => {
-    document.querySelectorAll("#clientNav .nav-item").forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-    state.activeModule = "myAccount";
-    renderClientModule();
-  });
-  nav.appendChild(btn);
+  if (!nav) return;
+  if (!nav.querySelector('[data-module="myAccount"]')) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "nav-item";
+    btn.dataset.module = "myAccount";
+    btn.textContent = "⚙️ Mi Cuenta";
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#clientNav .nav-item").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.activeModule = "myAccount";
+      renderClientModule();
+    });
+    nav.appendChild(btn);
+  }
+  if (!nav.querySelector('[data-module="auditLog"]')) {
+    const abtn = document.createElement("button");
+    abtn.type = "button";
+    abtn.className = "nav-item";
+    abtn.dataset.module = "auditLog";
+    abtn.textContent = "📋 Auditoría";
+    abtn.addEventListener("click", () => {
+      document.querySelectorAll("#clientNav .nav-item").forEach((b) => b.classList.remove("active"));
+      abtn.classList.add("active");
+      state.activeModule = "auditLog";
+      renderClientModule();
+    });
+    nav.appendChild(abtn);
+  }
 }
 
 function renderAppShell() {
@@ -173,14 +189,91 @@ function initLandingAndAuthEvents() {
   });
 }
 
+
+function getAuditLog() {
+  try {
+    const raw = window.localStorage.getItem(`nexora_audit_${state.activeWorkspaceId}`);
+    return raw ? JSON.parse(raw) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function addAuditEntry(action, entity, detail) {
+  const logs = getAuditLog();
+  logs.unshift({
+    id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+    at: new Date().toISOString(),
+    user_email: state.user?.email || "desconocido",
+    action,
+    entity,
+    detail
+  });
+  window.localStorage.setItem(`nexora_audit_${state.activeWorkspaceId}`, JSON.stringify(logs.slice(0, 500)));
+}
+
+function renderAccountHeaderBanner() {
+  const banner = document.getElementById("licenseBanner");
+  if (!banner) return;
+  const ws = state.workspaces.find((w) => w.id === state.activeWorkspaceId);
+  const p = getLocalCondoProfile();
+  const razon = p.razon_social || ws?.name || "Condominio";
+  const ruc = p.ruc || "Sin RUC";
+  const tel = p.telefono || "Sin teléfono";
+  const mail = p.correo || state.user?.email || "Sin correo";
+  const admin = p.administrador || "Sin administrador";
+  const dir = p.direccion || "Sin dirección";
+  const closure = state.closures.find((c) => Number(c.fiscal_year) === Number(state.fiscalYear));
+  const licText = state.activeLicense
+    ? `Año fiscal: <strong>${state.fiscalYear}</strong> (${closure?.is_closed ? "CERRADO" : "ABIERTO"}) · Vigencia: <strong>${new Date(state.activeLicense.expires_at).toLocaleDateString()}</strong>`
+    : `Año fiscal: <strong>${state.fiscalYear}</strong>`;
+
+  banner.classList.remove("hidden");
+  banner.style.display = "flex";
+  banner.style.justifyContent = "space-between";
+  banner.style.alignItems = "center";
+  banner.style.flexWrap = "wrap";
+  banner.style.gap = "12px";
+  banner.innerHTML = `
+    <div style="font-size:13px;line-height:1.4;">
+      <div style="font-weight:700;font-size:14px;color:#071426;">
+        ${razon} <span style="font-weight:500;color:#334155;">· RUC: ${ruc}</span>
+      </div>
+      <div style="color:#1e293b;">
+        📞 ${tel} · ✉️ ${mail} · 👤 Admin: ${admin} · 📍 ${dir}
+      </div>
+      <div style="font-size:12px;color:#0c4a6e;margin-top:2px;">${licText}</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="btn btn-primary btn-sm" id="bannerEditAccountBtn">✏️ Editar datos</button>
+      <button type="button" class="btn btn-dark btn-sm" id="bannerAuditBtn">📋 Auditoría</button>
+    </div>
+  `;
+
+  document.getElementById("bannerEditAccountBtn")?.addEventListener("click", () => {
+    state.activeModule = "myAccount";
+    document.querySelectorAll("#clientNav .nav-item").forEach((b) => {
+      b.classList.toggle("active", b.dataset.module === "myAccount");
+    });
+    renderClientModule();
+  });
+
+  document.getElementById("bannerAuditBtn")?.addEventListener("click", () => {
+    state.activeModule = "auditLog";
+    document.querySelectorAll("#clientNav .nav-item").forEach((b) => {
+      b.classList.toggle("active", b.dataset.module === "auditLog");
+    });
+    renderClientModule();
+  });
+}
+
 function updateLicenseBanner() {
   const badge = document.getElementById("licenseBadge");
-  const banner = document.getElementById("licenseBanner");
-  const closure = state.closures.find((c) => Number(c.fiscal_year) === Number(state.fiscalYear));
-  if (state.activeLicense && badge && banner) {
+  if (state.activeLicense && badge) {
     badge.textContent = `Plan: ${state.activeLicense.plan_code} (${state.activeLicense.status})`;
-    banner.classList.remove("hidden");
-    banner.innerHTML = `Año fiscal activo: <strong>${state.fiscalYear}</strong> (${closure?.is_closed ? "CERRADO" : "ABIERTO"}) · Vigencia hasta <strong>${new Date(state.activeLicense.expires_at).toLocaleDateString()}</strong>.`;
+  }
+  if (!state.isSuperAdmin && state.activeWorkspaceId) {
+    renderAccountHeaderBanner();
   }
 }
 
@@ -392,6 +485,7 @@ function sendMorosidadEmailAlert(row, monthName) {
 
 function renderClientModule() {
   syncGlobalYearSelect();
+  renderAccountHeaderBanner();
   const container = document.getElementById("moduleContent");
   const fin = computeFinancials();
   const { ws, year, yearTx, yearCash, cashOpening, totalCredits, totalDebits, currentBankBalance, yearPayables, totalPayables, cxcRows, totalReceivables } = fin;
@@ -444,6 +538,7 @@ function renderClientModule() {
         opening_balance: openVal, current_balance: openVal
       }, { onConflict: "workspace_id,fiscal_year,name" });
       if (error) { alert(error.message); return; }
+      addAuditEntry("GUARDAR_CAJA", "condo_cash_accounts", `${name} (${kind}) Saldo inicial: ${fmtMoney(openVal)}`);
       await loadWorkspaceData();
       renderClientModule();
     });
@@ -978,6 +1073,50 @@ function renderClientModule() {
     return;
   }
 
+
+  // 12. AUDITORÍA (REGISTROS CONTABLES Y CAMBIOS DE ADMINISTRACIÓN)
+  if (state.activeModule === "auditLog") {
+    const logs = getAuditLog();
+    container.innerHTML = `
+      <div class="page-header">
+        <h2>Bitácora de Auditoría · ${displayCondoName} (${year})</h2>
+        <button type="button" class="btn btn-dark btn-sm" onclick="window.print()">🖨️ Imprimir Auditoría</button>
+      </div>
+      <div class="panel-box">
+        <h3>Historial de cambios administrativos y contables</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Fecha / Hora</th><th>Usuario</th><th>Acción</th><th>Módulo</th><th>Detalle</th></tr></thead>
+          <tbody>
+            ${logs.map((l) => `<tr>
+              <td>${new Date(l.at).toLocaleString()}</td>
+              <td>${l.user_email}</td>
+              <td><strong>${l.action}</strong></td>
+              <td>${l.entity}</td>
+              <td>${l.detail}</td>
+            </tr>`).join("") || `<tr><td colspan="5">Sin cambios registrados aún en este navegador.</td></tr>`}
+          </tbody>
+        </table></div>
+      </div>
+      <div class="panel-box">
+        <h3>Registros Contables del Año ${year} (Solo consulta para auditoría)</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Fecha</th><th>Categoría</th><th>Rubro</th><th>Concepto / Detalle</th><th>Doc</th><th class="num">Débito</th><th class="num">Crédito</th></tr></thead>
+          <tbody>
+            ${yearTx.map((t) => `<tr>
+              <td>${t.tx_date}</td>
+              <td>${t.category}</td>
+              <td>${t.rubric_group || t.account_label || "-"}</td>
+              <td><strong>${t.concept || ""}</strong><br><small style="color:#64748b">${t.detail || ""}</small></td>
+              <td>${t.doc_number || "-"}</td>
+              <td class="num">${fmtMoney(t.debit)}</td>
+              <td class="num">${fmtMoney(t.credit)}</td>
+            </tr>`).join("") || `<tr><td colspan="7">Sin movimientos contables en ${year}.</td></tr>`}
+          </tbody>
+        </table></div>
+      </div>`;
+    return;
+  }
+
   // 11. MI CUENTA / DATOS DEL CONDOMINIO
   if (state.activeModule === "myAccount") {
     const p = condoProfile;
@@ -998,15 +1137,17 @@ function renderClientModule() {
 
     document.getElementById("myAccountForm")?.addEventListener("submit", (e) => {
       e.preventDefault();
-      saveLocalCondoProfile({
+      const updatedProfile = {
         razon_social: document.getElementById("accRazon").value.trim(),
         ruc: document.getElementById("accRuc").value.trim(),
         telefono: document.getElementById("accTel").value.trim(),
         correo: document.getElementById("accEmail").value.trim(),
         administrador: document.getElementById("accAdmin").value.trim(),
         direccion: document.getElementById("accDir").value.trim()
-      });
-      alert("Datos del condominio guardados correctamente.");
+      };
+      saveLocalCondoProfile(updatedProfile);
+      addAuditEntry("ACTUALIZAR_PERFIL", "condo_profile", `Razón social: ${updatedProfile.razon_social} | RUC: ${updatedProfile.ruc} | Admin: ${updatedProfile.administrador}`);
+      alert("Datos del condominio guardados y registrados en auditoría.");
       renderClientModule();
     });
     return;
