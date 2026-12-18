@@ -3,101 +3,204 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>nexora-condominios | Contabilidad y Administración</title>
+  <title>Nexora Suite | Condominios y Contabilidad en la Nube</title>
   <link rel="stylesheet" href="./styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
-  <!-- VISTA DE ACCESO / DEMO 3 DÍAS / PLANES -->
-  <section id="authView" class="auth-wrapper">
+  <!-- PÁGINA PRINCIPAL (LANDING) -->
+  <div id="landingPage" class="landing-page">
+    <header class="landing-header">
+      <div class="container header-inner">
+        <div class="brand-group">
+          <div class="brand-name">NEXORA SUITE</div>
+          <div class="brand-sub">Condominios · Contabilidad y Administración en la Nube</div>
+        </div>
+        <nav class="landing-nav">
+          <a href="#modulos">Módulos</a>
+          <a href="#reportes-preview">Reportes</a>
+          <a href="#planes">Planes y Precios</a>
+          <a href="#faq">FAQ</a>
+        </nav>
+        <div class="header-actions">
+          <button type="button" class="btn btn-outline-light" id="openLoginBtn">Iniciar Sesión</button>
+          <button type="button" class="btn btn-primary" id="openDemoHeaderBtn">Demo 3 Días</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="hero-section">
+      <div class="container hero-inner">
+        <span class="hero-pill">Propiedad Horizontal · Ecuador · Aislamiento Multi-Condominio</span>
+        <h1>Sistema Contable para Condominios<br />con Balances, Cartera y Cuentas por Pagar</h1>
+        <p class="hero-desc">
+          Administra alícuotas, morosidad, facturas de proveedores, reembolsos, cajas/reservas, conciliación bancaria y reportes consolidados por año fiscal con RLS en Supabase.
+        </p>
+        <div class="hero-cta">
+          <button type="button" class="btn btn-primary btn-lg" id="openDemoHeroBtn">Probar Demo Gratis (3 días)</button>
+          <a href="#planes" class="btn btn-light btn-lg">Ver Planes y Precios</a>
+          <button type="button" class="btn btn-success btn-lg" data-whatsapp-msg="Hola, deseo información sobre Nexora Condominios.">Activar por WhatsApp</button>
+        </div>
+        <div class="hero-metrics">
+          <div class="hero-metric"><strong>Año Base 2021</strong><span>Matrices cargadas; resto vacío</span></div>
+          <div class="hero-metric"><strong>CxC + CxP</strong><span>Cartera por unidad y proveedores</span></div>
+          <div class="hero-metric"><strong>Plan de Cuentas</strong><span>Cuentas editables y extensibles</span></div>
+          <div class="hero-metric"><strong>Auto-cierre 60m</strong><span>Aislamiento por condominio</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="modulos" class="section-white">
+      <div class="container">
+        <div class="section-head">
+          <h2>Módulos Operativos del Sistema</h2>
+          <p>Diseñado para administradores, contadores y directorios de edificios y conjuntos habitacionales.</p>
+        </div>
+        <div class="modules-grid">
+          <article class="module-card">
+            <h3>1. Plan de Cuentas Extensible</h3>
+            <p>Catálogo base de activos, pasivos, ingresos y gastos con opción para crear nuevas cuentas contables al instante.</p>
+          </article>
+          <article class="module-card">
+            <h3>2. Unidades y Alícuotas</h3>
+            <p>Padrón de departamentos, locales comerciales y bodegas con cuota mensual, saldo inicial y cobro por WhatsApp.</p>
+          </article>
+          <article class="module-card">
+            <h3>3. Cartera (CxC) y Proveedores (CxP)</h3>
+            <p>Seguimiento de cuotas ordinarias, extraordinarias, multas, facturas pendientes, reembolsos y liquidación.</p>
+          </article>
+          <article class="module-card">
+            <h3>4. Ingresos, Egresos y Cuadre Banco</h3>
+            <p>Registro por año fiscal, resumen de cajas/reservas, conciliación con tolerancia de centavos y reportes PDF.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="reportes-preview" class="section-light">
+      <div class="container preview-grid">
+        <div>
+          <span class="section-tag">Estructura de Asamblea</span>
+          <h2>Reportes Consolidados Listos para Auditoría</h2>
+          <p class="muted-lead">
+            Integra el flujo real de informes mensuales y anuales: saldo inicial por caja/banco, ingresos ordinarios y extraordinarios, egresos por rubro, cuentas por cobrar, cuentas por pagar y saldo proyectado.
+          </p>
+          <ul class="check-list">
+            <li>Separación estricta entre efectivo disponible y saldos pendientes (CxC / CxP).</li>
+            <li>Control de anticipos por cruzar, reservas legales, pólizas y caja chica.</li>
+            <li>Impresión limpia a PDF sin barras de navegación ni botones.</li>
+          </ul>
+        </div>
+        <div class="preview-card">
+          <div class="preview-header">
+            <strong>Reporte Consolidado (Ejemplo)</strong>
+            <span>Ejercicio Fiscal</span>
+          </div>
+          <div class="preview-rows">
+            <div class="preview-row"><span>Saldo Inicial (Cajas / Bancos)</span><strong>$12,569.44</strong></div>
+            <div class="preview-row"><span>(+) Total Ingresos</span><strong>$12,386.72</strong></div>
+            <div class="preview-row"><span>(-) Total Egresos</span><strong>$12,595.29</strong></div>
+            <div class="preview-row highlight"><span>Saldo Final Disponible</span><strong>$12,360.87</strong></div>
+            <div class="preview-row"><span>(+) Cuentas por Cobrar (CxC)</span><strong>$4,068.73</strong></div>
+            <div class="preview-row"><span>(-) Cuentas por Pagar (CxP)</span><strong>$4,109.32</strong></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="planes" class="section-white">
+      <div class="container">
+        <div class="section-head">
+          <h2>Planes y Precios</h2>
+          <p>Comienza con 3 días de prueba gratuita o activa tu licencia por transferencia bancaria.</p>
+        </div>
+        <div class="pricing-grid">
+          <div class="pricing-card">
+            <h3>Plan Esencial</h3>
+            <div class="price-row"><span class="price-amount">$39</span><span class="price-unit">USD / mes</span></div>
+            <ul class="plan-features">
+              <li>1 condominio • hasta 3 usuarios</li>
+              <li>Plan de cuentas editable, CxC y CxP</li>
+              <li>Cuadre bancario y reportes PDF</li>
+            </ul>
+            <button type="button" class="btn btn-outline-dark full-width" data-whatsapp-msg="Hola, deseo activar el Plan Esencial ($39/mes) de Nexora Condominios.">Activar Plan Esencial</button>
+          </div>
+          <div class="pricing-card featured">
+            <h3>Plan Corporativo</h3>
+            <div class="price-row"><span class="price-amount">$79</span><span class="price-unit">USD / mes</span></div>
+            <ul class="plan-features">
+              <li>Múltiples condominios y usuarios ilimitados</li>
+              <li>Todo lo del Plan Esencial</li>
+              <li>Soporte prioritario y acompañamiento inicial</li>
+            </ul>
+            <button type="button" class="btn btn-dark full-width" data-whatsapp-msg="Hola, deseo activar el Plan Corporativo ($79/mes) de Nexora Condominios.">Activar Plan Corporativo</button>
+          </div>
+        </div>
+        <div class="activation-bar">
+          <strong>Activación controlada por pago:</strong> Transferencia bancaria directa vía WhatsApp · Demo gratuita de 3 días (72 horas).
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="section-light">
+      <div class="container">
+        <div class="section-head"><h2>Preguntas Frecuentes</h2></div>
+        <div class="faq-list">
+          <div class="faq-item">
+            <h4>¿Por qué solo el año 2021 muestra datos iniciales?</h4>
+            <p>Para respetar las matrices base del ejercicio 2021 y dejar 2020, 2022, 2023, 2024, 2025 y 2026 vacíos listos para capturar información nueva.</p>
+          </div>
+          <div class="faq-item">
+            <h4>¿Puedo incorporar cuentas contables nuevas?</h4>
+            <p>Sí, desde el módulo Plan de Cuentas puedes crear cuentas de activo, pasivo, ingreso o gasto con código y naturaleza.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- MODAL DE AUTENTICACIÓN (OCULTO POR DEFECTO) -->
+  <div id="authModal" class="modal-backdrop hidden" aria-hidden="true">
     <div class="auth-card">
+      <button type="button" class="modal-close" id="closeAuthModalBtn" aria-label="Cerrar">×</button>
       <div class="auth-brand">
         <span class="brand-badge">NEXORA-CONDOMINIOS</span>
-        <h1>Sistema Contable de Condominios</h1>
-        <p>Gestión contable aislada por condominio en Ecuador. Prueba gratuita de 3 días o planes mensuales/anuales por transferencia.</p>
+        <h2 id="authModalTitle">Iniciar Sesión</h2>
       </div>
-
       <div class="auth-tabs">
         <button type="button" class="tab-btn active" data-auth-tab="login">Iniciar Sesión</button>
         <button type="button" class="tab-btn" data-auth-tab="demo">Crear Demo (3 Días)</button>
-        <button type="button" class="tab-btn" data-auth-tab="plans">Planes y WhatsApp</button>
       </div>
-
-      <!-- Formulario Login -->
       <form id="loginForm" class="auth-form">
-        <label>
-          Correo electrónico
-          <input type="email" id="loginEmail" required placeholder="administracion@condominio.ec" />
-        </label>
-        <label>
-          Contraseña
-          <input type="password" id="loginPassword" required placeholder="••••••••" />
-        </label>
+        <label>Correo electrónico <input type="email" id="loginEmail" required placeholder="nexoraecpruebas@yahoo.com" /></label>
+        <label>Contraseña <input type="password" id="loginPassword" required placeholder="••••••••" /></label>
         <button type="submit" class="btn btn-primary full-width">Ingresar al Sistema</button>
       </form>
-
-      <!-- Formulario Demo 3 Días -->
       <form id="demoForm" class="auth-form hidden">
-        <label>
-          Nombre del Condominio / Empresa
-          <input type="text" id="demoCondoName" required placeholder="Ej. Edificio Rocafuerte" />
-        </label>
-        <label>
-          RUC (opcional)
-          <input type="text" id="demoRuc" placeholder="1790000000001" />
-        </label>
-        <label>
-          Correo electrónico
-          <input type="email" id="demoEmail" required placeholder="tu-correo@ejemplo.com" />
-        </label>
-        <label>
-          Contraseña
-          <input type="password" id="demoPassword" minlength="6" required placeholder="Mínimo 6 caracteres" />
-        </label>
-        <label>
-          Saldo Inicial Banco (opcional, ej. cierre anterior)
-          <input type="number" step="0.01" id="demoOpeningBank" value="0.00" />
-        </label>
+        <label>Nombre del Condominio <input type="text" id="demoCondoName" required placeholder="Ej. Edificio Rocafuerte" /></label>
+        <label>RUC (opcional) <input type="text" id="demoRuc" placeholder="1714194709001" /></label>
+        <label>Correo electrónico <input type="email" id="demoEmail" required /></label>
+        <label>Contraseña <input type="password" id="demoPassword" minlength="6" required /></label>
+        <label>Saldo Inicial Banco <input type="number" step="0.01" id="demoOpeningBank" value="0.00" /></label>
         <button type="submit" class="btn btn-success full-width">Activar Demo Gratuita de 3 Días</button>
       </form>
-
-      <!-- Planes Comerciales -->
-      <div id="plansBox" class="plans-box hidden">
-        <div class="plan-item">
-          <h3>Plan Mensual</h3>
-          <p class="plan-price">$29.00 / mes</p>
-          <p>Espacio contable aislado, plan de cuentas, alícuotas, ingresos/gastos, cartera y conciliación bancaria.</p>
-          <button type="button" class="btn btn-primary" data-whatsapp-plan="Plan Mensual ($29/mes) - nexora-condominios">Solicitar por WhatsApp</button>
-        </div>
-        <div class="plan-item">
-          <h3>Plan Anual</h3>
-          <p class="plan-price">$290.00 / año</p>
-          <p>Incluye 2 meses bonificados, saldos iniciales históricos, anexos financieros y soporte prioritario.</p>
-          <button type="button" class="btn btn-success" data-whatsapp-plan="Plan Anual ($290/año) - nexora-condominios">Solicitar por WhatsApp</button>
-        </div>
-      </div>
-
       <div id="authMessage" class="status-msg hidden"></div>
     </div>
-  </section>
+  </div>
 
-  <!-- APLICACIÓN PRINCIPAL (PANEL OSCURO + PANEL BLANCO) -->
+  <!-- APP SHELL AUTENTICADO -->
   <div id="appShell" class="app-shell hidden">
-    <!-- Barra Superior Oscura -->
     <header class="topbar">
       <div class="topbar-left">
         <span class="topbar-logo">NEXORA-CONDOMINIOS</span>
-        <select id="workspaceSelector" class="ws-select" title="Condominio activo"></select>
+        <select id="workspaceSelector" class="ws-select"></select>
       </div>
-
-      <!-- Contadores superiores visibles en License Management Console (solo nexoraec@yahoo.com) -->
       <div id="adminTopCounters" class="admin-counters hidden">
         <span class="counter-chip" id="cntAll">Todas: 0</span>
         <span class="counter-chip warn" id="cntPending">Pendientes: 0</span>
         <span class="counter-chip soon" id="cntExpiring">Por vencer: 0</span>
         <span class="counter-chip danger" id="cntExpired">Vencidas: 0</span>
       </div>
-
       <div class="topbar-right">
         <span id="licenseBadge" class="license-pill">Demo</span>
         <span id="userEmailLabel" class="user-email"></span>
@@ -105,7 +208,6 @@
       </div>
     </header>
 
-    <!-- Grid Principal: Sidebar Izquierda Oscura + Panel Trabajo Blanco -->
     <div id="mainGrid" class="main-grid">
       <aside id="sidebar" class="sidebar">
         <nav class="nav-list" id="clientNav">
@@ -113,29 +215,20 @@
           <button type="button" class="nav-item" data-module="accounts">📘 Plan de Cuentas</button>
           <button type="button" class="nav-item" data-module="units">🏢 Unidades y Alícuotas</button>
           <button type="button" class="nav-item" data-module="transactions">💳 Ingresos y Gastos</button>
-          <button type="button" class="nav-item" data-module="receivables">📌 Cartera y Morosidad</button>
+          <button type="button" class="nav-item" data-module="receivables">📌 Cartera (CxC)</button>
+          <button type="button" class="nav-item" data-module="payables">🧾 Cuentas por Pagar (CxP)</button>
           <button type="button" class="nav-item" data-module="reconciliation">🏦 Cuadre Banco</button>
           <button type="button" class="nav-item" data-module="reports">📑 Balance y Anexos</button>
         </nav>
-
-        <!-- Menú lateral exclusivo de Admin Console (solo visible para nexoraec@yahoo.com) -->
         <div id="adminSidebarSection" class="admin-nav hidden">
-          <div class="admin-nav-title">ADMIN CONSOLE · SYSTEM ADMINISTRATOR</div>
+          <div class="admin-nav-title">ADMIN CONSOLE</div>
           <button type="button" class="nav-item active" data-admin-view="licenses">🛡️ License Management Console</button>
-          <button type="button" class="nav-item" data-admin-view="workspaces">🏛️ Condominios Registrados</button>
         </div>
-
-        <!-- Indicador inferior de sesión / nube -->
         <div class="sidebar-footer">
-          <div class="cloud-status">
-            <span class="dot-online"></span>
-            <span>Nube Supabase · Aislamiento RLS</span>
-          </div>
-          <small id="sessionTimerLabel">Sesión activa · Auto-cierre 60 min</small>
+          <div class="cloud-status"><span class="dot-online"></span><span>Supabase RLS</span></div>
+          <small id="sessionTimerLabel">Auto-cierre 60 min</small>
         </div>
       </aside>
-
-      <!-- Área de trabajo en blanco puro -->
       <main id="workspaceMain" class="workspace-main">
         <div id="licenseBanner" class="license-banner hidden"></div>
         <div id="moduleContent"></div>
