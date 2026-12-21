@@ -133,6 +133,9 @@ const state = {
   importPreview: { valid: [], errors: [], totalDebit: 0, totalCredit: 0 },
   importFileName: "",
   importLastSavedSummary: "",
+  importFileHash: "",
+  importLockInfo: null,
+  importReplaceConfirmed: false,
   txFilterMonth: 0,
   txFilterCat: "ALL",
   txSearchQuery: "",
@@ -168,6 +171,79 @@ function setTxApprovalStatus(txId, status, note = "") {
     at: new Date().toISOString()
   };
   window.localStorage.setItem(getScopedStorageKey("tx_approvals"), JSON.stringify(map));
+}
+
+
+async function computeTextSha256(text = "") {
+  try {
+    const enc = new TextEncoder().encode(String(text || ""));
+    const buf = await crypto.subtle.digest("SHA-256", enc);
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch (_) {
+    let h = 0;
+    const s = String(text || "");
+    for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+    return "fnv_" + Math.abs(h).toString(16);
+  }
+}
+
+function getLocalImportBatches() {
+  try {
+    const raw = window.localStorage.getItem(getScopedStorageKey("import_batches"));
+    return raw ? JSON.parse(raw) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveLocalImportBatch(entry) {
+  if (!state.activeWorkspaceId || !state.user?.id) return;
+  const list = getLocalImportBatches().map((b) =>
+    entry.replaceExisting &&
+    Number(b.fiscal_year) === Number(entry.fiscal_year) &&
+    b.matrix_type === entry.matrix_type &&
+    b.status === "completed"
+      ? { ...b, status: "replaced" }
+      : b
+  );
+  list.unshift(entry);
+  window.localStorage.setItem(getScopedStorageKey("import_batches"), JSON.stringify(list.slice(0, 300)));
+}
+
+async function checkImportDuplicateLock(fileName, contentText, matrixType, fiscalYear) {
+  const cleanName = String(fileName || "").trim().toLowerCase();
+  const hash = await computeTextSha256(contentText || cleanName);
+  const localList = getLocalImportBatches();
+  let match = localList.find(
+    (b) =>
+      b.status === "completed" &&
+      Number(b.fiscal_year) === Number(fiscalYear) &&
+      b.matrix_type === matrixType &&
+      (b.file_hash === hash || (cleanName && String(b.file_name || "").trim().toLowerCase() === cleanName))
+  ) || null;
+
+  if (!match && sb && state.activeWorkspaceId) {
+    try {
+      const { data, error } = await sb
+        .from("condo_import_batches")
+        .select("id, file_name, file_hash, row_count, uploaded_by, created_at, status")
+        .eq("condo_id", String(state.activeWorkspaceId))
+        .eq("fiscal_year", Number(fiscalYear))
+        .eq("matrix_type", matrixType)
+        .eq("status", "completed")
+        .order("created_at", { ascending: false })
+        .limit(50);
+      if (!error && Array.isArray(data)) {
+        match = data.find(
+          (b) =>
+            b.file_hash === hash ||
+            (cleanName && String(b.file_name || "").trim().toLowerCase() === cleanName)
+        ) || null;
+      }
+    } catch (_) {}
+  }
+
+  return { alreadyLoaded: Boolean(match), batch: match, fileHash: hash };
 }
 
 function extractUnitCodeFromDetail(detail = "", concept = "") {
@@ -1817,6 +1893,26 @@ function renderClientModule() {
   // 10. IMPORTAR MATRICES
   if (state.activeModule === "importMatrices") {
     const prev = state.importPreview;
+    const lockInfo = state.importLockInfo;
+    const isLocked = Boolean(lockInfo?.alreadyLoaded && !state.importReplaceConfirmed);
+    const canReplace = isGeneralAccountant();
+    const lockBannerHtml = lockInfo?.alreadyLoaded
+      ? `<div class="status-msg status-err" style="margin-top:10px;background:#fffbeb;color:#92400e;border-color:#d97706;">
+          <strong>Matriz ya cargada — recarga bloqueada.</strong><br>
+          Archivo previo: <code>${lockInfo.batch?.file_name || state.importFileName}</code>
+          (${Number(lockInfo.batch?.row_count || 0)} filas) · Fecha: ${lockInfo.batch?.created_at ? new Date(lockInfo.batch.created_at).toLocaleString("es-EC") : "previa"}
+          ${lockInfo.batch?.uploaded_by ? ` · Usuario: ${lockInfo.batch.uploaded_by}` : ""}
+          ${
+            canReplace
+              ? `<br><label style="display:inline-flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer;">
+                   <input type="checkbox" id="chkUnlockReplaceImport" ${state.importReplaceConfirmed ? "checked" : ""} />
+                   <span>Desbloquear únicamente para reemplazar el lote anterior (queda registrado en auditoría)</span>
+                 </label>`
+              : `<br><small>Solo el Contador General puede desbloquear el reemplazo de un lote ya cargado.</small>`
+          }
+        </div>`
+      : "";
+
     container.innerHTML = `
       <div class="page-header"><h2>Importar Matrices Contables (CSV / XLSX)</h2></div>
       <div class="panel-box">
@@ -1837,6 +1933,7 @@ function renderClientModule() {
           </div>
         </div>
         <textarea id="importCsvText" rows="6" style="width:100%;margin-top:12px;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-family:monospace;"></textarea>
+        ${lockBannerHtml}
         ${state.importLastSavedSummary ? `<div class="status-msg" style="margin-top:10px;">${state.importLastSavedSummary}</div>` : ""}
       </div>
       <div class="kpi-grid">
@@ -1861,37 +1958,59 @@ function renderClientModule() {
           </tbody>
         </table></div>
       </div>` : ""}
-      <button type="button" class="btn btn-success" id="commitImportBtn" ${prev.valid.length ? "" : "disabled"}>Guardar en Supabase</button>`;
+      <button type="button" class="btn btn-success" id="commitImportBtn" ${(prev.valid.length && !isLocked) ? "" : "disabled"}>${isLocked ? "🔒 Matriz ya cargada (Bloqueado)" : "Guardar en Supabase"}</button>`;
 
-    document.getElementById("importTypeSelect")?.addEventListener("change", (e) => {
-      state.importType = e.target.value;
-      state.importPreview = { valid: [], errors: [], totalDebit: 0, totalCredit: 0 };
+    document.getElementById("chkUnlockReplaceImport")?.addEventListener("change", (e) => {
+      state.importReplaceConfirmed = Boolean(e.target.checked);
       renderClientModule();
     });
-    document.getElementById("importYearSelect")?.addEventListener("change", (e) => {
+    document.getElementById("importTypeSelect")?.addEventListener("change", async (e) => {
+      state.importType = e.target.value;
+      state.importPreview = { valid: [], errors: [], totalDebit: 0, totalCredit: 0 };
+      state.importReplaceConfirmed = false;
+      const txt = document.getElementById("importCsvText")?.value || "";
+      state.importLockInfo = state.importFileName
+        ? await checkImportDuplicateLock(state.importFileName, txt, state.importType, state.importYear)
+        : null;
+      renderClientModule();
+    });
+    document.getElementById("importYearSelect")?.addEventListener("change", async (e) => {
       state.importYear = Number(e.target.value);
       state.importPreview = { valid: [], errors: [], totalDebit: 0, totalCredit: 0 };
+      state.importReplaceConfirmed = false;
+      const txt = document.getElementById("importCsvText")?.value || "";
+      state.importLockInfo = state.importFileName
+        ? await checkImportDuplicateLock(state.importFileName, txt, state.importType, state.importYear)
+        : null;
+      renderClientModule();
     });
     document.getElementById("importFileInput")?.addEventListener("change", async (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
       state.importFileName = f.name;
+      state.importReplaceConfirmed = false;
       state.importPreview = { valid: [], errors: [], totalDebit: 0, totalCredit: 0 };
+      let contentText = "";
       if (/\.xlsx?$/i.test(f.name) && window.XLSX) {
         const buf = await f.arrayBuffer();
         const wb = window.XLSX.read(buf, { type: "array" });
-        const csvAll = wb.SheetNames.map((s) => window.XLSX.utils.sheet_to_csv(wb.Sheets[s])).join("\n");
-        document.getElementById("importCsvText").value = csvAll;
-        state.importPreview = validateAndBuildImportPreview(csvAll, state.importType, state.importYear);
+        contentText = wb.SheetNames.map((s) => window.XLSX.utils.sheet_to_csv(wb.Sheets[s])).join("\n");
       } else {
-        const text = await f.text();
-        document.getElementById("importCsvText").value = text;
-        state.importPreview = validateAndBuildImportPreview(text, state.importType, state.importYear);
+        contentText = await f.text();
       }
+      state.importLockInfo = await checkImportDuplicateLock(f.name, contentText, state.importType, state.importYear);
+      state.importFileHash = state.importLockInfo.fileHash;
+      state.importPreview = validateAndBuildImportPreview(contentText, state.importType, state.importYear);
       renderClientModule();
+      const ta = document.getElementById("importCsvText");
+      if (ta) ta.value = contentText;
     });
-    document.getElementById("validateImportBtn")?.addEventListener("click", () => {
+    document.getElementById("validateImportBtn")?.addEventListener("click", async () => {
       const text = document.getElementById("importCsvText")?.value || "";
+      state.importLockInfo = state.importFileName
+        ? await checkImportDuplicateLock(state.importFileName, text, state.importType, state.importYear)
+        : null;
+      state.importFileHash = state.importLockInfo?.fileHash || "";
       state.importPreview = validateAndBuildImportPreview(text, state.importType, state.importYear);
       renderClientModule();
     });
@@ -1900,6 +2019,14 @@ function renderClientModule() {
     });
     document.getElementById("commitImportBtn")?.addEventListener("click", async () => {
       if (!state.importPreview.valid.length) return;
+      const text = document.getElementById("importCsvText")?.value || "";
+      const freshLock = await checkImportDuplicateLock(state.importFileName, text, state.importType, state.importYear);
+      if (freshLock.alreadyLoaded && !state.importReplaceConfirmed) {
+        state.importLockInfo = freshLock;
+        renderClientModule();
+        alert("Esta matriz ya fue cargada para este año y no se permite volver a cargarla.");
+        return;
+      }
       const countSaved = state.importPreview.valid.length;
       const debSaved = state.importPreview.totalDebit;
       const credSaved = state.importPreview.totalCredit;
@@ -1983,7 +2110,52 @@ function renderClientModule() {
           if (uyErr) { alert(uyErr.message); return; }
         }
       }
+
+      const batchRecord = {
+        id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+        condo_id: String(state.activeWorkspaceId),
+        fiscal_year: Number(state.importYear),
+        matrix_type: state.importType,
+        file_name: state.importFileName || "matriz.csv",
+        file_hash: freshLock.fileHash || (await computeTextSha256(text)),
+        row_count: countSaved,
+        status: "completed",
+        uploaded_by: state.user?.email || state.user?.id || "",
+        created_at: new Date().toISOString(),
+        replaceExisting: Boolean(state.importReplaceConfirmed)
+      };
+      saveLocalImportBatch(batchRecord);
+      try {
+        if (state.importReplaceConfirmed) {
+          await sb
+            .from("condo_import_batches")
+            .update({ status: "replaced" })
+            .eq("condo_id", String(state.activeWorkspaceId))
+            .eq("fiscal_year", Number(state.importYear))
+            .eq("matrix_type", state.importType)
+            .eq("status", "completed");
+        }
+        await sb.from("condo_import_batches").insert({
+          condo_id: batchRecord.condo_id,
+          fiscal_year: batchRecord.fiscal_year,
+          matrix_type: batchRecord.matrix_type,
+          file_name: batchRecord.file_name,
+          file_hash: batchRecord.file_hash,
+          row_count: batchRecord.row_count,
+          status: "completed",
+          uploaded_by: batchRecord.uploaded_by
+        });
+      } catch (_) {}
+
+      addAuditEntry(
+        state.importReplaceConfirmed ? "REEMPLAZAR_MATRIZ" : "IMPORTAR_MATRIZ",
+        "condo_import_batches",
+        `${batchRecord.file_name} (${state.importType} · ${state.importYear} · ${countSaved} filas)`
+      );
+
       state.importLastSavedSummary = `Último lote guardado (${state.importFileName || "CSV"}): ${countSaved} filas · Débitos ${fmtMoney(debSaved)} · Créditos ${fmtMoney(credSaved)}.`;
+      state.importLockInfo = { alreadyLoaded: true, batch: batchRecord, fileHash: batchRecord.file_hash };
+      state.importReplaceConfirmed = false;
       state.importPreview = { valid: [], errors: [], totalDebit: 0, totalCredit: 0 };
       await loadWorkspaceData();
       renderClientModule();
