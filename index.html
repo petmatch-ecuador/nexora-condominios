@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nexora Condominios · Sistema Contable</title>
-  <link rel="stylesheet" href="styles.css?v=20261223" />
+  <link rel="stylesheet" href="styles.css?v=20261224" />
   <!-- Supabase JS v2 -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <!-- SheetJS (lectura directa de .xlsx/.xls/.csv en el navegador) -->
@@ -17,26 +17,155 @@
     <header class="landing-header">
       <div class="brand">
         <span class="brand-logo">NC</span>
-        <span class="brand-name">Nexora Condominios</span>
+        <div class="brand-stack">
+          <span class="brand-name">NEXORA CONDOMINIOS</span>
+          <span class="brand-sub">Software Contable Multi-Año en la Nube</span>
+        </div>
       </div>
+      <nav class="landing-nav">
+        <a href="#modulos">Módulos</a>
+        <a href="#planes">Planes y Precios</a>
+        <a href="#faq">Preguntas Frecuentes</a>
+      </nav>
       <div class="landing-actions">
-        <button type="button" id="openDemoHeaderBtn" class="btn btn-success" onclick="window.openAuthModal && window.openAuthModal('demo')">Solicitar Demo (3 días)</button>
-        <button type="button" id="openLoginBtn" class="btn btn-primary" onclick="window.openAuthModal && window.openAuthModal('login')">Iniciar Sesión</button>
+        <button type="button" id="openLoginBtn" class="btn btn-dark btn-sm" onclick="window.openAuthModal && window.openAuthModal('login')">Iniciar Sesión</button>
+        <button type="button" id="openDemoHeaderBtn" class="btn btn-success btn-sm" onclick="window.openAuthModal && window.openAuthModal('demo')">Probar Demo (3 días)</button>
       </div>
     </header>
 
-    <main class="landing-hero">
-      <div class="hero-content">
-        <h1>Contabilidad automatizada para condominios y edificios</h1>
-        <p>
-          Controla cajas, reservas legales, alícuotas, cartera por cobrar (CxC),
-          cuentas por pagar (CxP), conciliación bancaria, cierre anual y reportes
-          consolidados con carga directa de tus matrices Excel (.xlsx / .csv).
-        </p>
-        <div class="hero-cta">
-          <button type="button" id="openDemoHeroBtn" class="btn btn-success btn-lg" onclick="window.openAuthModal && window.openAuthModal('demo')">Probar Demo Gratis</button>
+    <main class="landing-main">
+      <section class="landing-hero">
+        <div class="hero-content">
+          <span class="hero-pill">Sistema Contable Especializado para Condominios y Edificios</span>
+          <h1>Contabilidad Automatizada para Condominios y Gestión en la Nube</h1>
+          <p>
+            Optimiza la administración de tu edificio o conjunto desde cualquier computadora o celular.
+            Controla cajas, reservas legales, alícuotas, cartera por cobrar (CxC), cuentas por pagar (CxP),
+            conciliación bancaria, cierre anual y reportes consolidados con carga directa de tus matrices Excel (.xlsx / .csv).
+          </p>
+          <div class="hero-cta">
+            <a href="#planes" class="btn btn-primary btn-lg">Ver Planes y Precios</a>
+            <a href="https://wa.me/593999140028?text=Hola%2C%20deseo%20informaci%C3%B3n%20sobre%20Nexora%20Condominios" target="_blank" rel="noopener" class="btn btn-success btn-lg">Contactar por WhatsApp</a>
+            <button type="button" id="openDemoHeroBtn" class="btn btn-light btn-lg" onclick="window.openAuthModal && window.openAuthModal('demo')">Probar Demo Gratis (3 días)</button>
+          </div>
         </div>
-      </div>
+      </section>
+
+      <section id="modulos" class="landing-section">
+        <div class="section-head">
+          <h2>Todo lo que tu condominio necesita en un solo sistema</h2>
+          <p>Diseñado para eliminar hojas de cálculo dispersas y agilizar la rendición de cuentas a copropietarios.</p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card">
+            <h3>Cajas, Reservas y Bancos</h3>
+            <p>Administra saldos iniciales y actuales por año fiscal, reservas legales, inversiones y cuentas bancarias.</p>
+          </article>
+          <article class="feature-card">
+            <h3>Unidades y Alícuotas</h3>
+            <p>Gestiona departamentos, copropietarios, correos, cuotas mensuales, historial de pagos y alertas de morosidad.</p>
+          </article>
+          <article class="feature-card">
+            <h3>Ingresos y Gastos</h3>
+            <p>Registra movimientos por rubro, subrubro y número de documento con consolidado mensual y detalle filtrable.</p>
+          </article>
+          <article class="feature-card">
+            <h3>Cartera por Cobrar (CxC)</h3>
+            <p>Controla expensas mensuales, cuotas extraordinarias y multas pendientes por unidad con totales consolidados.</p>
+          </article>
+          <article class="feature-card">
+            <h3>Cuentas por Pagar (CxP)</h3>
+            <p>Registra facturas de proveedores, servicios básicos y nómina, marcando pagos realizados con trazabilidad.</p>
+          </article>
+          <article class="feature-card">
+            <h3>Cuadre Bancario</h3>
+            <p>Compara el saldo en libros contra el estado de cuenta bancario y detecta diferencias al instante.</p>
+          </article>
+          <article class="feature-card">
+            <h3>Balance y Cierre Anual</h3>
+            <p>Genera reportes listos para imprimir o exportar a PDF y cierra el año fiscal creando la base del siguiente.</p>
+          </article>
+          <article class="feature-card">
+            <h3>Importar Matrices Excel/CSV</h3>
+            <p>Valida y carga matrices históricas (.xlsx, .xls, .csv) con control de débitos, créditos y errores.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="planes" class="landing-section landing-section-alt">
+        <div class="section-head">
+          <h2>Planes y Precios</h2>
+          <p>Elige el plan adecuado para tu operación o inicia una prueba gratuita de 3 días.</p>
+        </div>
+        <div class="pricing-grid">
+          <article class="pricing-card">
+            <div class="plan-badge">Plan Esencial</div>
+            <div class="plan-price">$39 <span>USD / mes</span></div>
+            <ul class="plan-list">
+              <li>✓ Hasta 1 condominio activo</li>
+              <li>✓ Cajas, reservas y control de alícuotas</li>
+              <li>✓ Ingresos, gastos y cartera (CxC / CxP)</li>
+              <li>✓ Cuadre bancario y reportes imprimibles</li>
+              <li>✓ Importación de matrices Excel / CSV</li>
+            </ul>
+            <button type="button" class="btn btn-primary full-width" onclick="window.openAuthModal && window.openAuthModal('demo')">Seleccionar Plan Esencial</button>
+          </article>
+          <article class="pricing-card pricing-card-featured">
+            <div class="plan-badge">Plan Corporativo</div>
+            <div class="plan-price">$79 <span>USD / mes</span></div>
+            <ul class="plan-list">
+              <li>✓ Multi-condominio y cierres multi-año</li>
+              <li>✓ Todo lo del Plan Esencial</li>
+              <li>✓ Bitácora de auditoría y alertas de morosidad</li>
+              <li>✓ Consolidados ejecutivos por período</li>
+              <li>✓ Soporte prioritario y acompañamiento</li>
+            </ul>
+            <button type="button" class="btn btn-dark full-width" onclick="window.openAuthModal && window.openAuthModal('demo')">Seleccionar Plan Corporativo</button>
+          </article>
+        </div>
+      </section>
+
+      <section class="landing-section">
+        <div class="custom-banner">
+          <span class="custom-pill">SOLUCIÓN PERSONALIZADA A MEDIDA</span>
+          <h3>¿Necesitas módulos o migraciones contables exclusivas para tu condominio?</h3>
+          <p>Adaptamos Nexora Condominios a la operación real de tu administración. Migramos históricos, configuramos rubros y habilitamos reportes a medida.</p>
+          <div class="chip-row">
+            <span>Migración de matrices históricas</span>
+            <span>Rubros y anexos contables</span>
+            <span>Reportes para asambleas</span>
+            <span>Multi-edificio</span>
+          </div>
+          <a href="https://wa.me/593999140028?text=Hola%2C%20necesito%20cotizar%20una%20soluci%C3%B3n%20a%20medida%20para%20Nexora%20Condominios" target="_blank" rel="noopener" class="btn btn-success">Solicitar Cotización a Medida</a>
+        </div>
+        <div class="notice-strip">
+          Activación controlada por pagos: al recibir el comprobante por WhatsApp se habilita tu licencia. La demo gratuita dura 3 días (72 horas) con control automático de vigencia.
+        </div>
+      </section>
+
+      <section id="faq" class="landing-section landing-section-alt">
+        <div class="section-head">
+          <h2>Preguntas Frecuentes sobre Nexora Condominios</h2>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>¿Cómo se crea una cuenta nueva en el sistema?</summary>
+            <p>Tras coordinar el pago o solicitar tu demo de 3 días, ingresa con tu correo y contraseña para acceder a tu espacio aislado en la nube.</p>
+          </details>
+          <details class="faq-item">
+            <summary>¿Cuánto dura la prueba demo y qué ocurre al terminar?</summary>
+            <p>La demo gratuita dura 3 días (72 horas) desde su inicio. Al vencer el plazo, el acceso se bloquea hasta activar una licencia.</p>
+          </details>
+          <details class="faq-item">
+            <summary>¿Puedo importar mis archivos Excel anteriores?</summary>
+            <p>Sí. Desde el módulo Importar Matrices puedes cargar archivos .xlsx, .xls o .csv y validar débitos, créditos y unidades antes de guardar.</p>
+          </details>
+          <details class="faq-item">
+            <summary>¿Necesito instalar algún programa en las computadoras?</summary>
+            <p>No. Es 100% web y funciona en Chrome, Safari o Edge desde computadora, tablet o celular.</p>
+          </details>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -57,10 +186,10 @@
 
       <form id="loginForm" class="auth-form" onsubmit="return window.handleNexoraLogin ? window.handleNexoraLogin(event) : false;">
         <label>Correo electrónico
-          <input type="email" id="loginEmail" required placeholder="usuario@correo.com" />
+          <input type="email" id="loginEmail" required autocomplete="username" placeholder="usuario@correo.com" />
         </label>
         <label>Contraseña
-          <input type="password" id="loginPassword" required placeholder="••••••••" />
+          <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="••••••••" />
         </label>
         <button type="submit" class="btn btn-primary full-width">Ingresar</button>
       </form>
@@ -162,6 +291,6 @@
       if (m) m.classList.add("hidden");
     };
   </script>
-  <script src="app-v2.js?v=20261223"></script>
+  <script src="app-v2.js?v=20261224"></script>
 </body>
 </html>

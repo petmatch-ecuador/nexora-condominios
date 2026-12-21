@@ -1485,7 +1485,14 @@ window.handleNexoraLogin = async function (e) {
   try {
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
     if (error) {
-      showAuthMessage(`Error: ${error.message}`);
+      const msg = (error.message || "").toLowerCase().includes("invalid login")
+        ? "Correo o contraseña incorrectos en Supabase."
+        : error.message;
+      showAuthMessage(`Error: ${msg}`);
+      return false;
+    }
+    if (!data?.user) {
+      showAuthMessage("Error: Supabase no devolvió usuario de sesión.");
       return false;
     }
     state.user = data.user;
