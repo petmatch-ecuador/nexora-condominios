@@ -156,6 +156,16 @@ async function enforceInactivityTimeout() {
     try { await sb.auth.signOut(); } catch (_) {}
     clearSupabaseLocalStorageTokens();
     state.user = null;
+    state.workspaces = [];
+    state.activeWorkspaceId = null;
+    state.activeLicense = null;
+    state.units = [];
+    state.unitYears = [];
+    state.cashAccounts = [];
+    state.alicuotaPayments = [];
+    state.transactions = [];
+    state.payables = [];
+    state.closures = [];
     showLandingView();
     openAuthModal("login", "Sesión cerrada automáticamente tras 60 minutos de inactividad.");
   }
@@ -242,7 +252,7 @@ function renderAppShell() {
   document.getElementById("landingPage")?.classList.add("hidden");
   document.getElementById("appShell")?.classList.remove("hidden");
   document.getElementById("userEmailLabel").textContent = state.user.email || "";
-  const isAdmin = (state.user.email || "").toLowerCase() === SUPER_ADMIN_EMAIL;
+  const isAdmin = (state.user.email || "").toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
   state.isSuperAdmin = isAdmin;
   document.getElementById("clientNav")?.classList.toggle("hidden", isAdmin);
   document.getElementById("adminSidebarSection")?.classList.toggle("hidden", !isAdmin);
@@ -333,6 +343,7 @@ function initLandingAndAuthEvents() {
       if (data?.session?.user) {
         state.user = data.session.user;
         recordUserActivity();
+        await provisionDemoWorkspaceIfNeeded(condoName);
         await bootstrapSession();
       } else {
         showAuthMessage("Cuenta demo creada. Revisa tu correo para confirmarla o intenta iniciar sesión.");
@@ -348,13 +359,43 @@ function initLandingAndAuthEvents() {
     try { await sb.auth.signOut(); } catch (_) {}
     clearSupabaseLocalStorageTokens();
     state.user = null;
+    state.workspaces = [];
+    state.activeWorkspaceId = null;
+    state.activeLicense = null;
+    state.units = [];
+    state.unitYears = [];
+    state.cashAccounts = [];
+    state.alicuotaPayments = [];
+    state.transactions = [];
+    state.payables = [];
+    state.closures = [];
     showLandingView();
   });
 }
 
+
+function getScopedStorageKey(prefix, wsId = state.activeWorkspaceId) {
+  const uid = state.user?.id || "anon";
+  const wid = wsId || "none";
+  return `nexora_${prefix}_${uid}_${wid}`;
+}
+
+function assertActiveWorkspace() {
+  if (!state.user?.id) {
+    throw new Error("Sesión no válida: inicia sesión nuevamente.");
+  }
+  if (!state.activeWorkspaceId) {
+    throw new Error("No hay un condominio activo seleccionado.");
+  }
+  const exists = state.workspaces.some((w) => String(w.id) === String(state.activeWorkspaceId));
+  if (!exists && !state.isSuperAdmin) {
+    throw new Error("El condominio seleccionado no pertenece a tu cuenta.");
+  }
+}
+
 function getAuditLog() {
   try {
-    const raw = window.localStorage.getItem(`nexora_audit_${state.activeWorkspaceId}`);
+    const raw = window.localStorage.getItem(getScopedStorageKey("audit"));
     return raw ? JSON.parse(raw) : [];
   } catch (_) {
     return [];
@@ -362,16 +403,19 @@ function getAuditLog() {
 }
 
 function addAuditEntry(action, entity, detail) {
+  if (!state.activeWorkspaceId || !state.user?.id) return;
   const logs = getAuditLog();
   logs.unshift({
     id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
     at: new Date().toISOString(),
+    workspace_id: state.activeWorkspaceId,
+    user_id: state.user.id,
     user_email: state.user?.email || "desconocido",
     action,
     entity,
     detail
   });
-  window.localStorage.setItem(`nexora_audit_${state.activeWorkspaceId}`, JSON.stringify(logs.slice(0, 500)));
+  window.localStorage.setItem(getScopedStorageKey("audit"), JSON.stringify(logs.slice(0, 500)));
 }
 
 function renderAccountHeaderBanner() {
@@ -439,6 +483,42 @@ function updateLicenseBanner() {
   }
 }
 
+
+async function provisionDemoWorkspaceIfNeeded(condoName = "") {
+  if (!state.user?.id || !sb) return;
+  try {
+    const { data: existing } = await sb
+      .from("condo_workspaces")
+      .select("id")
+      .eq("owner_id", state.user.id)
+      .limit(1);
+    if (existing && existing.length > 0) return;
+
+    const wsName = (condoName || state.user.user_metadata?.condo_name || "Mi Condominio").trim();
+    const { data: ws, error: wsErr } = await sb
+      .from("condo_workspaces")
+      .insert({
+        name: wsName,
+        owner_id: state.user.id,
+        opening_bank_balance: 0
+      })
+      .select()
+      .single();
+    if (wsErr || !ws) return;
+
+    const expiresAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+    await sb.from("condo_licenses").insert({
+      workspace_id: ws.id,
+      plan_code: "demo_3d",
+      status: "demo",
+      expires_at: expiresAt,
+      amount_usd: 0
+    });
+  } catch (err) {
+    console.warn("No se pudo aprovisionar workspace demo automáticamente:", err);
+  }
+}
+
 async function bootstrapSession() {
   renderAppShell();
   if (state.isSuperAdmin) {
@@ -450,7 +530,9 @@ async function bootstrapSession() {
   if (error) { document.getElementById("moduleContent").innerHTML = `<div class="status-msg status-err">${error.message}</div>`; return; }
   state.workspaces = wsList || [];
   const sel = document.getElementById("workspaceSelector");
-  sel.innerHTML = state.workspaces.map((w) => `<option value="${w.id}">${w.name}</option>`).join("");
+  sel.innerHTML = state.workspaces.length
+    ? state.workspaces.map((w) => `<option value="${w.id}">${w.name}</option>`).join("")
+    : `<option value="">Sin condominio asignado</option>`;
   state.activeWorkspaceId = state.workspaces[0]?.id || null;
   if (state.activeWorkspaceId) sel.value = state.activeWorkspaceId;
   sel.onchange = async () => {
@@ -463,11 +545,11 @@ async function bootstrapSession() {
 }
 
 async function loadWorkspaceData() {
+  assertActiveWorkspace();
   const wsId = state.activeWorkspaceId;
   if (!wsId) return;
-  const [lic, acc, units, uy, cash, ali, tx, cxp, clo] = await Promise.all([
+  const [lic, units, uy, cash, ali, tx, cxp, clo] = await Promise.all([
     sb.from("condo_licenses").select("*").eq("workspace_id", wsId).maybeSingle(),
-    sb.from("condo_accounts").select("*").eq("workspace_id", wsId).order("code"),
     sb.from("condo_units").select("*").eq("workspace_id", wsId).order("unit_code"),
     sb.from("condo_unit_years").select("*").eq("workspace_id", wsId),
     sb.from("condo_cash_accounts").select("*").eq("workspace_id", wsId).order("name"),
@@ -477,7 +559,7 @@ async function loadWorkspaceData() {
     sb.from("condo_fiscal_closures").select("*").eq("workspace_id", wsId).order("fiscal_year")
   ]);
   state.activeLicense = lic.data || null;
-  state.accounts = acc.data || [];
+  state.accounts = [];
   state.units = units.data || [];
   state.unitYears = uy.data || [];
   state.cashAccounts = cash.data || [];
@@ -490,7 +572,7 @@ async function loadWorkspaceData() {
 
 function getLocalCondoProfile() {
   try {
-    const raw = window.localStorage.getItem(`nexora_profile_${state.activeWorkspaceId}`);
+    const raw = window.localStorage.getItem(getScopedStorageKey("profile"));
     return raw ? JSON.parse(raw) : {};
   } catch (_) {
     return {};
@@ -498,7 +580,8 @@ function getLocalCondoProfile() {
 }
 
 function saveLocalCondoProfile(profile) {
-  window.localStorage.setItem(`nexora_profile_${state.activeWorkspaceId}`, JSON.stringify(profile));
+  if (!state.activeWorkspaceId || !state.user?.id) return;
+  window.localStorage.setItem(getScopedStorageKey("profile"), JSON.stringify(profile));
 }
 
 function groupByRubric(rows, category) {
@@ -769,7 +852,7 @@ function renderClientModule() {
         const { error } = await sb.from("condo_units").update({
           owner_name: ownerName,
           owner_email: ownerEmail
-        }).eq("id", unit.id);
+        }).eq("id", unit.id).eq("workspace_id", state.activeWorkspaceId);
         if (error) { alert(error.message); return; }
       }
 
@@ -791,7 +874,7 @@ function renderClientModule() {
     container.querySelectorAll("[data-del-unit]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         if (!confirm("¿Eliminar esta unidad y sus registros asociados?")) return;
-        const { error } = await sb.from("condo_units").delete().eq("id", btn.dataset.delUnit);
+        const { error } = await sb.from("condo_units").delete().eq("id", btn.dataset.delUnit).eq("workspace_id", state.activeWorkspaceId);
         if (error) { alert(error.message); return; }
         await loadWorkspaceData();
         renderClientModule();
@@ -1132,7 +1215,7 @@ function renderClientModule() {
 
     container.querySelectorAll("[data-del-tx]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const { error } = await sb.from("condo_transactions").delete().eq("id", btn.dataset.delTx);
+        const { error } = await sb.from("condo_transactions").delete().eq("id", btn.dataset.delTx).eq("workspace_id", state.activeWorkspaceId);
         if (error) { alert(error.message); return; }
         await loadWorkspaceData();
         renderClientModule();
@@ -1222,7 +1305,7 @@ function renderClientModule() {
 
     container.querySelectorAll("[data-pay-cxp]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const { error } = await sb.from("condo_payables").update({ status: "pagada" }).eq("id", btn.dataset.payCxp);
+        const { error } = await sb.from("condo_payables").update({ status: "pagada" }).eq("id", btn.dataset.payCxp).eq("workspace_id", state.activeWorkspaceId);
         if (error) { alert(error.message); return; }
         await loadWorkspaceData();
         renderClientModule();

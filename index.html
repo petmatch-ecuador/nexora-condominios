@@ -1,10 +1,13 @@
 <!DOCTYPE html>
+<html lang="es">
 <head>
-  <link rel="icon" href="data:," />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nexora Condominios · Sistema Contable</title>
-  <link rel="stylesheet" href="styles.css?v=20261227" />
+  <title>Nexora Condominios · Software Contable Ejecutivo en la Nube</title>
+  <link rel="stylesheet" href="styles.css?v=20261230" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <!-- Supabase JS v2 -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <!-- SheetJS (lectura directa de .xlsx/.xls/.csv en el navegador) -->
@@ -12,161 +15,233 @@
 </head>
 <body>
 
-  <!-- ===================== LANDING PAGE ===================== -->
+  <!-- ===================== LANDING PAGE EJECUTIVA ===================== -->
   <div id="landingPage" class="landing-page">
     <header class="landing-header">
       <div class="brand">
         <span class="brand-logo">NC</span>
         <div class="brand-stack">
           <span class="brand-name">NEXORA CONDOMINIOS</span>
-          <span class="brand-sub">Software Contable Multi-Año en la Nube</span>
+          <span class="brand-sub">Suite Contable Multi-Año en la Nube</span>
         </div>
       </div>
       <nav class="landing-nav">
         <a href="#modulos">Módulos</a>
+        <a href="#preview">Vista Previa</a>
         <a href="#planes">Planes y Precios</a>
-        <a href="#faq">Preguntas Frecuentes</a>
+        <a href="#faq">Preguntas</a>
       </nav>
       <div class="landing-actions">
-        <button type="button" id="openLoginBtn" class="btn btn-dark btn-sm" onclick="window.openAuthModal && window.openAuthModal('login')">Iniciar Sesión</button>
+        <button type="button" id="openLoginBtn" class="btn btn-outline-light btn-sm" onclick="window.openAuthModal && window.openAuthModal('login')">Iniciar Sesión</button>
         <button type="button" id="openDemoHeaderBtn" class="btn btn-success btn-sm" onclick="window.openAuthModal && window.openAuthModal('demo')">Probar Demo (3 días)</button>
       </div>
     </header>
 
     <main class="landing-main">
+      <!-- HERO SPLIT EJECUTIVO -->
       <section class="landing-hero">
-        <div class="hero-content">
-          <span class="hero-pill">Sistema Contable Especializado para Condominios y Edificios</span>
-          <h1>Contabilidad Automatizada para Condominios y Gestión en la Nube</h1>
-          <p>
-            Optimiza la administración de tu edificio o conjunto desde cualquier computadora o celular.
-            Controla cajas, reservas legales, alícuotas, cartera por cobrar (CxC), cuentas por pagar (CxP),
-            conciliación bancaria, cierre anual y reportes consolidados con carga directa de tus matrices Excel (.xlsx / .csv).
-          </p>
-          <div class="hero-cta">
-            <a href="#planes" class="btn btn-primary btn-lg">Ver Planes y Precios</a>
-            <a href="https://wa.me/593999140028?text=Hola%2C%20deseo%20informaci%C3%B3n%20sobre%20Nexora%20Condominios" target="_blank" rel="noopener" class="btn btn-success btn-lg">Contactar por WhatsApp</a>
-            <button type="button" id="openDemoHeroBtn" class="btn btn-light btn-lg" onclick="window.openAuthModal && window.openAuthModal('demo')">Probar Demo Gratis (3 días)</button>
+        <div class="hero-grid">
+          <div class="hero-content">
+            <span class="hero-pill">✦ Plataforma SaaS Multi-Condominio · Aislamiento en la Nube</span>
+            <h1>Contabilidad Ejecutiva y Control Total de tu Condominio</h1>
+            <p>
+              Centraliza cajas, reservas legales, alícuotas, cartera por cobrar (CxC), cuentas por pagar (CxP),
+              conciliación bancaria y cierres multi-año desde cualquier computadora o celular, con importación directa
+              de tus matrices Excel (.xlsx / .csv).
+            </p>
+            <div class="hero-cta">
+              <button type="button" id="openDemoHeroBtn" class="btn btn-success btn-lg" onclick="window.openAuthModal && window.openAuthModal('demo')">Iniciar Demo Gratis (72h)</button>
+              <a href="#planes" class="btn btn-primary btn-lg">Ver Planes y Precios</a>
+              <a href="https://wa.me/593999140028?text=Hola%2C%20deseo%20informaci%C3%B3n%20sobre%20Nexora%20Condominios" target="_blank" rel="noopener" class="btn btn-glass btn-lg">WhatsApp Comercial</a>
+            </div>
+            <div class="hero-trust">
+              <span>🔒 Datos aislados por condominio</span>
+              <span>⚡ Listo en 2 minutos</span>
+              <span>📊 Reportes listos para asamblea</span>
+            </div>
+          </div>
+
+          <!-- SIMULADOR INTERACTIVO DE DASHBOARD -->
+          <div id="preview" class="hero-preview-card">
+            <div class="preview-topbar">
+              <div class="preview-dots"><span></span><span></span><span></span></div>
+              <div class="preview-title">Edificio Rocafuerte · Vista Ejecutiva 2026</div>
+            </div>
+            <div class="preview-tabs">
+              <button type="button" class="preview-tab active" data-preview="resumen">Resumen KPIs</button>
+              <button type="button" class="preview-tab" data-preview="alicuotas">Alícuotas</button>
+              <button type="button" class="preview-tab" data-preview="bancos">Conciliación</button>
+            </div>
+            <div id="previewBody" class="preview-body">
+              <div class="mini-kpi-grid">
+                <div class="mini-kpi">
+                  <small>Disponible Bancos</small>
+                  <strong>$18,450.20</strong>
+                  <span class="badge-up">+12.4% vs mes ant.</span>
+                </div>
+                <div class="mini-kpi">
+                  <small>Recaudado Mes</small>
+                  <strong>$6,240.00</strong>
+                  <span class="badge-up">94% efectividad</span>
+                </div>
+                <div class="mini-kpi">
+                  <small>Cartera (CxC)</small>
+                  <strong>$1,180.00</strong>
+                  <span class="badge-warn">3 unidades pend.</span>
+                </div>
+                <div class="mini-kpi">
+                  <small>Cuentas x Pagar</small>
+                  <strong>$890.50</strong>
+                  <span class="badge-neutral">Al día</span>
+                </div>
+              </div>
+              <div class="mini-bars">
+                <div class="mini-bar-row"><span>Ingresos Ordinarios</span><div class="bar-track"><div class="bar-fill fill-green" style="width:88%"></div></div><span>$6,240</span></div>
+                <div class="mini-bar-row"><span>Egresos Operativos</span><div class="bar-track"><div class="bar-fill fill-blue" style="width:54%"></div></div><span>$3,810</span></div>
+                <div class="mini-bar-row"><span>Reserva Legal</span><div class="bar-track"><div class="bar-fill fill-gold" style="width:32%"></div></div><span>$2,100</span></div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
+      <!-- MÓDULOS -->
       <section id="modulos" class="landing-section">
         <div class="section-head">
-          <h2>Todo lo que tu condominio necesita en un solo sistema</h2>
-          <p>Diseñado para eliminar hojas de cálculo dispersas y agilizar la rendición de cuentas a copropietarios.</p>
+          <span class="section-eyebrow">ARQUITECTURA MODULAR</span>
+          <h2>Todo lo que tu administración necesita en un solo lugar</h2>
+          <p>Elimina hojas de cálculo dispersas y entrega balances claros a la directiva y copropietarios.</p>
         </div>
         <div class="feature-grid">
           <article class="feature-card">
+            <div class="feature-icon">🏦</div>
             <h3>Cajas, Reservas y Bancos</h3>
-            <p>Administra saldos iniciales y actuales por año fiscal, reservas legales, inversiones y cuentas bancarias.</p>
+            <p>Saldos iniciales y actuales por año fiscal, fondos de reserva legal, inversiones y cuentas bancarias.</p>
           </article>
           <article class="feature-card">
+            <div class="feature-icon">🏢</div>
             <h3>Unidades y Alícuotas</h3>
-            <p>Gestiona departamentos, copropietarios, correos, cuotas mensuales, historial de pagos y alertas de morosidad.</p>
+            <p>Control de departamentos, copropietarios, cuotas mensuales, historial de pagos y alertas por correo.</p>
           </article>
           <article class="feature-card">
+            <div class="feature-icon">🧾</div>
             <h3>Ingresos y Gastos</h3>
-            <p>Registra movimientos por rubro, subrubro y número de documento con consolidado mensual y detalle filtrable.</p>
+            <p>Registro por rubro, subrubro y número de documento con consolidado mensual y detalle filtrable.</p>
           </article>
           <article class="feature-card">
+            <div class="feature-icon">📥</div>
             <h3>Cartera por Cobrar (CxC)</h3>
-            <p>Controla expensas mensuales, cuotas extraordinarias y multas pendientes por unidad con totales consolidados.</p>
+            <p>Seguimiento de expensas mensuales, cuotas extraordinarias y multas pendientes por unidad.</p>
           </article>
           <article class="feature-card">
+            <div class="feature-icon">📤</div>
             <h3>Cuentas por Pagar (CxP)</h3>
-            <p>Registra facturas de proveedores, servicios básicos y nómina, marcando pagos realizados con trazabilidad.</p>
+            <p>Control de proveedores, servicios básicos y nómina con estado pendiente o pagada y trazabilidad.</p>
           </article>
           <article class="feature-card">
+            <div class="feature-icon">⚖️</div>
             <h3>Cuadre Bancario</h3>
-            <p>Compara el saldo en libros contra el estado de cuenta bancario y detecta diferencias al instante.</p>
+            <p>Compara tu saldo en libros contra el estado de cuenta bancario y detecta diferencias al instante.</p>
           </article>
           <article class="feature-card">
+            <div class="feature-icon">📄</div>
             <h3>Balance y Cierre Anual</h3>
-            <p>Genera reportes listos para imprimir o exportar a PDF y cierra el año fiscal creando la base del siguiente.</p>
+            <p>Reportes listos para imprimir/PDF y cierre automático del año fiscal para generar la base del siguiente.</p>
           </article>
           <article class="feature-card">
-            <h3>Importar Matrices Excel/CSV</h3>
-            <p>Valida y carga matrices históricas (.xlsx, .xls, .csv) con control de débitos, créditos y errores.</p>
+            <div class="feature-icon">📂</div>
+            <h3>Importar Matrices Excel</h3>
+            <p>Valida y carga archivos .xlsx, .xls o .csv verificando débitos, créditos y errores antes de guardar.</p>
           </article>
         </div>
       </section>
 
+      <!-- PLANES Y PRECIOS CON TOGGLE INTERACTIVO -->
       <section id="planes" class="landing-section landing-section-alt">
         <div class="section-head">
+          <span class="section-eyebrow">INVERSIÓN TRANSPARENTE</span>
           <h2>Planes y Precios</h2>
-          <p>Elige el plan adecuado para tu operación o inicia una prueba gratuita de 3 días.</p>
+          <p>Escala según la cantidad de condominios que administras. Comienza con una demo gratuita de 3 días.</p>
+          <div class="billing-toggle">
+            <button type="button" class="toggle-btn active" data-billing="monthly">Pago Mensual</button>
+            <button type="button" class="toggle-btn" data-billing="annual">Pago Anual <span class="save-badge">-20%</span></button>
+          </div>
         </div>
         <div class="pricing-grid">
           <article class="pricing-card">
             <div class="plan-badge">Plan Esencial</div>
-            <div class="plan-price">$39 <span>USD / mes</span></div>
+            <div class="plan-price" data-monthly="$39" data-annual="$31">$39 <span>USD / mes</span></div>
             <ul class="plan-list">
-              <li>✓ Hasta 1 condominio activo</li>
+              <li>✓ 1 condominio activo con aislamiento total</li>
               <li>✓ Cajas, reservas y control de alícuotas</li>
               <li>✓ Ingresos, gastos y cartera (CxC / CxP)</li>
               <li>✓ Cuadre bancario y reportes imprimibles</li>
               <li>✓ Importación de matrices Excel / CSV</li>
             </ul>
-            <button type="button" class="btn btn-primary full-width" onclick="window.openAuthModal && window.openAuthModal('demo')">Seleccionar Plan Esencial</button>
+            <button type="button" class="btn btn-primary full-width" onclick="window.openAuthModal && window.openAuthModal('demo')">Probar Plan Esencial</button>
           </article>
           <article class="pricing-card pricing-card-featured">
+            <div class="featured-ribbon">Más Popular</div>
             <div class="plan-badge">Plan Corporativo</div>
-            <div class="plan-price">$79 <span>USD / mes</span></div>
+            <div class="plan-price" data-monthly="$79" data-annual="$63">$79 <span>USD / mes</span></div>
             <ul class="plan-list">
               <li>✓ Multi-condominio y cierres multi-año</li>
-              <li>✓ Todo lo del Plan Esencial</li>
+              <li>✓ Todo lo incluido en el Plan Esencial</li>
               <li>✓ Bitácora de auditoría y alertas de morosidad</li>
               <li>✓ Consolidados ejecutivos por período</li>
               <li>✓ Soporte prioritario y acompañamiento</li>
             </ul>
-            <button type="button" class="btn btn-dark full-width" onclick="window.openAuthModal && window.openAuthModal('demo')">Seleccionar Plan Corporativo</button>
+            <button type="button" class="btn btn-success full-width" onclick="window.openAuthModal && window.openAuthModal('demo')">Probar Plan Corporativo</button>
           </article>
         </div>
       </section>
 
+      <!-- BANNER A MEDIDA -->
       <section class="landing-section">
         <div class="custom-banner">
-          <span class="custom-pill">SOLUCIÓN PERSONALIZADA A MEDIDA</span>
-          <h3>¿Necesitas módulos o migraciones contables exclusivas para tu condominio?</h3>
-          <p>Adaptamos Nexora Condominios a la operación real de tu administración. Migramos históricos, configuramos rubros y habilitamos reportes a medida.</p>
+          <span class="custom-pill">SOLUCIÓN A MEDIDA</span>
+          <h3>¿Administras varios edificios o necesitas migración de históricos?</h3>
+          <p>Configuramos Nexora Condominios con tus rubros contables, saldos iniciales y reportes personalizados para asambleas.</p>
           <div class="chip-row">
-            <span>Migración de matrices históricas</span>
-            <span>Rubros y anexos contables</span>
-            <span>Reportes para asambleas</span>
+            <span>Migración Excel histórica</span>
+            <span>Rubros personalizados</span>
             <span>Multi-edificio</span>
+            <span>Capacitación incluida</span>
           </div>
-          <a href="https://wa.me/593999140028?text=Hola%2C%20necesito%20cotizar%20una%20soluci%C3%B3n%20a%20medida%20para%20Nexora%20Condominios" target="_blank" rel="noopener" class="btn btn-success">Solicitar Cotización a Medida</a>
-        </div>
-        <div class="notice-strip">
-          Activación controlada por pagos: al recibir el comprobante por WhatsApp se habilita tu licencia. La demo gratuita dura 3 días (72 horas) con control automático de vigencia.
+          <a href="https://wa.me/593999140028?text=Hola%2C%20necesito%20cotizar%20una%20soluci%C3%B3n%20a%20medida%20para%20Nexora%20Condominios" target="_blank" rel="noopener" class="btn btn-success btn-lg">Solicitar Cotización por WhatsApp</a>
         </div>
       </section>
 
+      <!-- FAQ -->
       <section id="faq" class="landing-section landing-section-alt">
         <div class="section-head">
-          <h2>Preguntas Frecuentes sobre Nexora Condominios</h2>
+          <h2>Preguntas Frecuentes</h2>
         </div>
         <div class="faq-list">
           <details class="faq-item" open>
-            <summary>¿Cómo se crea una cuenta nueva en el sistema?</summary>
-            <p>Tras coordinar el pago o solicitar tu demo de 3 días, ingresa con tu correo y contraseña para acceder a tu espacio aislado en la nube.</p>
+            <summary>¿Los datos de mi condominio están completamente privados?</summary>
+            <p>Sí. Cada condominio opera bajo políticas estrictas de seguridad (RLS) en Supabase vinculadas exclusivamente a su propietario.</p>
           </details>
           <details class="faq-item">
             <summary>¿Cuánto dura la prueba demo y qué ocurre al terminar?</summary>
-            <p>La demo gratuita dura 3 días (72 horas) desde su inicio. Al vencer el plazo, el acceso se bloquea hasta activar una licencia.</p>
+            <p>La demo gratuita dura 3 días (72 horas). Al finalizar el plazo, puedes activar tu plan mensual o anual enviando tu comprobante por WhatsApp.</p>
           </details>
           <details class="faq-item">
-            <summary>¿Puedo importar mis archivos Excel anteriores?</summary>
-            <p>Sí. Desde el módulo Importar Matrices puedes cargar archivos .xlsx, .xls o .csv y validar débitos, créditos y unidades antes de guardar.</p>
+            <summary>¿Puedo subir mis archivos Excel de años anteriores?</summary>
+            <p>Sí. El módulo Importar Matrices lee archivos .xlsx, .xls y .csv y valida débitos, créditos y unidades antes de guardarlos.</p>
           </details>
           <details class="faq-item">
-            <summary>¿Necesito instalar algún programa en las computadoras?</summary>
-            <p>No. Es 100% web y funciona en Chrome, Safari o Edge desde computadora, tablet o celular.</p>
+            <summary>¿Necesito instalar algún programa?</summary>
+            <p>No. Funciona 100% en la nube desde Chrome, Safari o Edge en computadora, tablet o celular.</p>
           </details>
         </div>
       </section>
     </main>
+
+    <footer class="landing-footer">
+      <div><strong>Nexora Condominios</strong> · Sistema Contable Multi-Año en la Nube</div>
+      <div>Soporte y ventas: <a href="https://wa.me/593999140028" target="_blank" rel="noopener">+593 99 914 0028</a></div>
+    </footer>
   </div>
 
   <!-- ===================== AUTH MODAL ===================== -->
@@ -257,8 +332,10 @@
     </div>
   </div>
 
+  <!-- INTERACTIVIDAD LANDING (TABS PREVIEW + TOGGLE PRECIOS + MENÚ MÓVIL) -->
   <script>
     document.addEventListener("DOMContentLoaded", () => {
+      // Menú móvil app
       const btn = document.getElementById("mobileMenuBtn");
       const sidebar = document.getElementById("sidebar");
       if (btn && sidebar) {
@@ -269,29 +346,78 @@
           }
         });
       }
-    });
-  </script>
-    <script>
-    window.switchAuthTab = function (tab) {
-      document.querySelectorAll("[data-auth-tab]").forEach(function (b) {
-        b.classList.toggle("active", b.dataset.authTab === tab);
+
+      // Simulador interactivo de vistas previas en el Hero
+      const previewViews = {
+        resumen: `
+          <div class="mini-kpi-grid">
+            <div class="mini-kpi"><small>Disponible Bancos</small><strong>$18,450.20</strong><span class="badge-up">+12.4% vs mes ant.</span></div>
+            <div class="mini-kpi"><small>Recaudado Mes</small><strong>$6,240.00</strong><span class="badge-up">94% efectividad</span></div>
+            <div class="mini-kpi"><small>Cartera (CxC)</small><strong>$1,180.00</strong><span class="badge-warn">3 unidades pend.</span></div>
+            <div class="mini-kpi"><small>Cuentas x Pagar</small><strong>$890.50</strong><span class="badge-neutral">Al día</span></div>
+          </div>
+          <div class="mini-bars">
+            <div class="mini-bar-row"><span>Ingresos Ordinarios</span><div class="bar-track"><div class="bar-fill fill-green" style="width:88%"></div></div><span>$6,240</span></div>
+            <div class="mini-bar-row"><span>Egresos Operativos</span><div class="bar-track"><div class="bar-fill fill-blue" style="width:54%"></div></div><span>$3,810</span></div>
+            <div class="mini-bar-row"><span>Reserva Legal</span><div class="bar-track"><div class="bar-fill fill-gold" style="width:32%"></div></div><span>$2,100</span></div>
+          </div>`,
+        alicuotas: `
+          <div class="mini-table-wrap">
+            <table class="mini-table">
+              <thead><tr><th>Unidad</th><th>Copropietario</th><th>Estado</th><th>Monto</th></tr></thead>
+              <tbody>
+                <tr><td>Depto 101</td><td>Carlos Méndez</td><td><span class="badge-up">Pagado</span></td><td>$120.00</td></tr>
+                <tr><td>Depto 204</td><td>Lucía Andrade</td><td><span class="badge-up">Pagado</span></td><td>$120.00</td></tr>
+                <tr><td>Depto 302</td><td>Jorge Herrera</td><td><span class="badge-warn">Pendiente</span></td><td>$120.00</td></tr>
+                <tr><td>Local PB-1</td><td>Comercial Sur</td><td><span class="badge-up">Pagado</span></td><td>$240.00</td></tr>
+              </tbody>
+            </table>
+          </div>`,
+        bancos: `
+          <div class="mini-kpi-grid">
+            <div class="mini-kpi"><small>Saldo en Libros</small><strong>$18,450.20</strong><span class="badge-up">Actualizado</span></div>
+            <div class="mini-kpi"><small>Extracto Bancario</small><strong>$18,450.20</strong><span class="badge-up">Conciliado</span></div>
+          </div>
+          <div class="mini-recon-ok">✓ Diferencia: <strong>$0.00</strong> — Libros y banco cuadrados al centavo.</div>`
+      };
+
+      document.querySelectorAll(".preview-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          document.querySelectorAll(".preview-tab").forEach((t) => t.classList.remove("active"));
+          tab.classList.add("active");
+          const body = document.getElementById("previewBody");
+          if (body) body.innerHTML = previewViews[tab.dataset.preview] || previewViews.resumen;
+        });
       });
-      var lf = document.getElementById("loginForm");
-      var df = document.getElementById("demoForm");
-      if (lf) lf.classList.toggle("hidden", tab !== "login");
-      if (df) df.classList.toggle("hidden", tab !== "demo");
+
+      // Toggle de facturación Mensual / Anual
+      document.querySelectorAll(".toggle-btn").forEach((tb) => {
+        tb.addEventListener("click", () => {
+          document.querySelectorAll(".toggle-btn").forEach((x) => x.classList.remove("active"));
+          tb.classList.add("active");
+          const mode = tb.dataset.billing;
+          document.querySelectorAll(".plan-price").forEach((el) => {
+            const val = el.dataset[mode] || el.dataset.monthly;
+            el.innerHTML = `${val} <span>USD / mes</span>`;
+          });
+        });
+      });
+    });
+
+    // Control global de modal de acceso
+    window.switchAuthTab = function (tab) {
+      document.querySelectorAll("[data-auth-tab]").forEach((b) => b.classList.toggle("active", b.dataset.authTab === tab));
+      document.getElementById("loginForm")?.classList.toggle("hidden", tab !== "login");
+      document.getElementById("demoForm")?.classList.toggle("hidden", tab !== "demo");
     };
     window.openAuthModal = function (tab) {
       window.switchAuthTab(tab || "login");
-      var m = document.getElementById("authModal");
-      if (m) m.classList.remove("hidden");
+      document.getElementById("authModal")?.classList.remove("hidden");
     };
     window.closeAuthModal = function () {
-      var m = document.getElementById("authModal");
-      if (m) m.classList.add("hidden");
+      document.getElementById("authModal")?.classList.add("hidden");
     };
-  </script>
-    <script>
+
     window.nexoraDirectLogin = async function () {
       var msg = document.getElementById("authMessage");
       var show = function (txt, isErr) {
@@ -308,10 +434,7 @@
       };
       var email = (document.getElementById("loginEmail")?.value || "").trim();
       var password = document.getElementById("loginPassword")?.value || "";
-      if (!email || !password) {
-        show("Ingresa tu correo electrónico y contraseña.", true);
-        return false;
-      }
+      if (!email || !password) { show("Ingresa tu correo electrónico y contraseña.", true); return false; }
       var btn = document.getElementById("loginSubmitBtn");
       if (btn) { btn.disabled = true; btn.textContent = "Ingresando..."; }
       show("Validando credenciales en Supabase...", false);
@@ -332,28 +455,17 @@
         var res = await client.auth.signInWithPassword({ email: email, password: password });
         if (res.error) {
           var m = res.error.message || "Error de autenticación.";
-          if (m.toLowerCase().includes("invalid login")) {
-            m = "Correo o contraseña incorrectos en Supabase.";
-          }
+          if (m.toLowerCase().includes("invalid login")) m = "Correo o contraseña incorrectos en Supabase.";
           show("Error: " + m, true);
           return false;
         }
-        if (!res.data || !res.data.user) {
-          show("Error: Supabase no devolvió el usuario.", true);
-          return false;
-        }
+        if (!res.data || !res.data.user) { show("Error: Supabase no devolvió el usuario.", true); return false; }
         if (typeof window.handleNexoraPostLogin === "function") {
           await window.handleNexoraPostLogin(res.data.user);
         } else if (typeof state !== "undefined" && typeof bootstrapSession === "function") {
           state.user = res.data.user;
           if (typeof recordUserActivity === "function") recordUserActivity();
           await bootstrapSession();
-        } else {
-          document.getElementById("authModal")?.classList.add("hidden");
-          document.getElementById("landingPage")?.classList.add("hidden");
-          document.getElementById("appShell")?.classList.remove("hidden");
-          var lbl = document.getElementById("userEmailLabel");
-          if (lbl) lbl.textContent = res.data.user.email || email;
         }
       } catch (err) {
         show("Error inesperado: " + (err && err.message ? err.message : String(err)), true);
@@ -364,6 +476,6 @@
     };
     window.handleNexoraLogin = window.nexoraDirectLogin;
   </script>
- <script src="app.js?v=20261227"></script>
+  <script src="app.js?v=20261230"></script>
 </body>
 </html>
