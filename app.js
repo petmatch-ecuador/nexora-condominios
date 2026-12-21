@@ -160,11 +160,21 @@ function renderAppShell() {
 }
 
 function initLandingAndAuthEvents() {
-  document.getElementById("openLoginBtn")?.addEventListener("click", () => openAuthModal("login"));
-  document.getElementById("openDemoHeaderBtn")?.addEventListener("click", () => openAuthModal("demo"));
-  document.getElementById("openDemoHeroBtn")?.addEventListener("click", () => openAuthModal("demo"));
+  const openLogin = () => openAuthModal("login");
+  const openDemo = () => openAuthModal("demo");
+
+  document.getElementById("openLoginBtn")?.addEventListener("click", openLogin);
+  document.getElementById("openDemoHeaderBtn")?.addEventListener("click", openDemo);
+  document.getElementById("openDemoHeroBtn")?.addEventListener("click", openDemo);
   document.getElementById("closeAuthModalBtn")?.addEventListener("click", closeAuthModal);
-  document.querySelectorAll("[data-auth-tab]").forEach((btn) => btn.addEventListener("click", () => switchAuthTab(btn.dataset.authTab)));
+
+  document.getElementById("authModal")?.addEventListener("click", (e) => {
+    if (e.target.id === "authModal") closeAuthModal();
+  });
+
+  document.querySelectorAll("[data-auth-tab]").forEach((btn) =>
+    btn.addEventListener("click", () => switchAuthTab(btn.dataset.authTab))
+  );
 
   document.getElementById("globalFiscalYearSelect")?.addEventListener("change", (e) => {
     state.fiscalYear = Number(e.target.value);
@@ -178,6 +188,11 @@ function initLandingAndAuthEvents() {
     const submitBtn = e.target.querySelector('button[type="submit"]');
     const email = document.getElementById("loginEmail").value.trim();
     const password = document.getElementById("loginPassword").value;
+
+    if (!sb?.auth) {
+      showAuthMessage("Error: el SDK de Supabase no cargó. Verifica SUPABASE_ANON_KEY.");
+      return;
+    }
 
     if (submitBtn) submitBtn.disabled = true;
     showAuthMessage("Validando credenciales...");
@@ -204,6 +219,11 @@ function initLandingAndAuthEvents() {
     const condoName = document.getElementById("demoCondoName").value.trim();
     const email = document.getElementById("demoEmail").value.trim();
     const password = document.getElementById("demoPassword").value;
+
+    if (!sb?.auth) {
+      showAuthMessage("Error: el SDK de Supabase no cargó. Verifica SUPABASE_ANON_KEY.");
+      return;
+    }
 
     if (submitBtn) submitBtn.disabled = true;
     showAuthMessage("Creando cuenta demo...");
@@ -233,13 +253,12 @@ function initLandingAndAuthEvents() {
   });
 
   document.getElementById("logoutBtn")?.addEventListener("click", async () => {
-    await sb.auth.signOut();
+    try { await sb.auth.signOut(); } catch (_) {}
     clearSupabaseLocalStorageTokens();
     state.user = null;
     showLandingView();
   });
 }
-
 
 function getAuditLog() {
   try {
@@ -1426,12 +1445,16 @@ document.addEventListener("DOMContentLoaded", async () => {
   initLandingAndAuthEvents();
   initNavigation();
   initInactivityMonitor();
-  const { data } = await sb.auth.getSession();
-  if (data?.session?.user) {
-    state.user = data.session.user;
-    recordUserActivity();
-    await bootstrapSession();
-  } else {
-    showLandingView();
+  showLandingView();
+
+  try {
+    const { data } = await sb.auth.getSession();
+    if (data?.session?.user) {
+      state.user = data.session.user;
+      recordUserActivity();
+      await bootstrapSession();
+    }
+  } catch (err) {
+    console.warn("Sesión inicial no disponible:", err);
   }
 });
