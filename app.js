@@ -526,8 +526,18 @@ async function bootstrapSession() {
     renderAdminView();
     return;
   }
-  const { data: wsList, error } = await sb.from("condo_workspaces").select("*").order("created_at", { ascending: true });
-  if (error) { document.getElementById("moduleContent").innerHTML = `<div class="status-msg status-err">${error.message}</div>`; return; }
+  let { data: wsList, error } = await sb.from("condo_workspaces").select("*").order("created_at", { ascending: true });
+  if (error) {
+    document.getElementById("moduleContent").innerHTML = `<div class="status-msg status-err">${error.message}</div>`;
+    return;
+  }
+  if (!wsList || wsList.length === 0) {
+    if (typeof ensureDemoWorkspace === "function") {
+      await ensureDemoWorkspace(state.user?.user_metadata?.condo_name || "Mi Condominio");
+      const retry = await sb.from("condo_workspaces").select("*").order("created_at", { ascending: true });
+      if (!retry.error) wsList = retry.data || [];
+    }
+  }
   state.workspaces = wsList || [];
   const sel = document.getElementById("workspaceSelector");
   sel.innerHTML = state.workspaces.length
@@ -540,6 +550,41 @@ async function bootstrapSession() {
     await loadWorkspaceData();
     renderClientModule();
   };
+  if (!state.activeWorkspaceId) {
+    document.getElementById("moduleContent").innerHTML = `
+      <div class="panel-box">
+        <h3>Aún no tienes un condominio asignado</h3>
+        <p>Crea tu espacio de trabajo para comenzar a registrar cajas, alícuotas y balances.</p>
+        <div class="form-grid" style="max-width:480px;margin-top:12px;">
+          <label>Nombre del Condominio
+            <input type="text" id="quickCondoName" placeholder="Ej. Edificio Rocafuerte" />
+          </label>
+          <button type="button" id="quickCreateCondoBtn" class="btn btn-success">Crear Condominio</button>
+        </div>
+        <div id="quickCondoMsg" style="margin-top:10px;"></div>
+      </div>`;
+    document.getElementById("quickCreateCondoBtn")?.addEventListener("click", async () => {
+      const name = (document.getElementById("quickCondoName")?.value || "Mi Condominio").trim();
+      const msgEl = document.getElementById("quickCondoMsg");
+      const { data: ws, error: insErr } = await sb
+        .from("condo_workspaces")
+        .insert({ name, owner_id: state.user.id, opening_bank_balance: 0 })
+        .select()
+        .single();
+      if (insErr) {
+        if (msgEl) msgEl.innerHTML = `<div class="status-msg status-err">${insErr.message}</div>`;
+        return;
+      }
+      if (ws) {
+        const expiresAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+        await sb.from("condo_licenses").insert({
+          workspace_id: ws.id, plan_code: "demo_3d", status: "demo", expires_at: expiresAt, amount_usd: 0
+        });
+        await bootstrapSession();
+      }
+    });
+    return;
+  }
   await loadWorkspaceData();
   renderClientModule();
 }
