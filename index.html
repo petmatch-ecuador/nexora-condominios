@@ -82,7 +82,6 @@
 
   <!-- ===================== APP SHELL ===================== -->
   <div id="appShell" class="app-shell hidden">
-    <!-- Top Bar (#071426) -->
     <header class="topbar">
       <div class="topbar-left">
         <button type="button" id="mobileMenuBtn" class="mobile-menu-btn" aria-label="Menú">☰</button>
@@ -103,7 +102,6 @@
     </header>
 
     <div class="app-body">
-      <!-- Left Sidebar (#0f223d) -->
       <aside id="sidebar" class="sidebar">
         <nav id="clientNav" class="sidebar-nav">
           <button type="button" class="nav-item active" data-module="dashboard">📊 Resumen y KPIs</button>
@@ -123,7 +121,6 @@
         </div>
       </aside>
 
-      <!-- Main Workspace -->
       <main class="workspace">
         <div id="licenseBanner" class="license-banner hidden"></div>
         <div id="moduleContent" class="module-content"></div>
@@ -132,7 +129,6 @@
   </div>
 
   <script>
-    // Toggle menú móvil
     document.addEventListener("DOMContentLoaded", () => {
       const btn = document.getElementById("mobileMenuBtn");
       const sidebar = document.getElementById("sidebar");
@@ -146,6 +142,6 @@
       }
     });
   </script>
-  <script src="app.js"></script>
+  <script src="app-v2.js"></script>
 </body>
 </html>

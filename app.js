@@ -37,6 +37,10 @@ const state = {
   importType: "transactions",
   importYear: 2021,
   importPreview: { valid: [], errors: [], totalDebit: 0, totalCredit: 0 },
+  importFileName: "",
+  importLastSavedSummary: "",
+  txFilterMonth: 0,
+  txFilterCat: "ALL",
   lastActivityAt: Date.now()
 };
 
@@ -309,7 +313,7 @@ async function loadWorkspaceData() {
     sb.from("condo_units").select("*").eq("workspace_id", wsId).order("unit_code"),
     sb.from("condo_unit_years").select("*").eq("workspace_id", wsId),
     sb.from("condo_cash_accounts").select("*").eq("workspace_id", wsId).order("name"),
-    sb.from("condo_alicuota_payments").select("*").eq("workspace_id", wsId).order("month_num"),
+    sb.from("condo_alicuota_payments").select("*").eq("workspace_id", wsId),
     sb.from("condo_transactions").select("*").eq("workspace_id", wsId).order("tx_date", { ascending: false }),
     sb.from("condo_payables").select("*").eq("workspace_id", wsId).order("tx_date", { ascending: false }),
     sb.from("condo_fiscal_closures").select("*").eq("workspace_id", wsId).order("fiscal_year")
@@ -638,29 +642,131 @@ function renderClientModule() {
     return;
   }
 
-  // 4. PAGO DE ALÍCUOTAS
+  // 4. PAGO DE ALÍCUOTAS (CONSOLIDADO POR MES, MOROSIDAD Y NRO. DOCUMENTO)
   if (state.activeModule === "alicuotas") {
     const monthNum = Number(state.reportMonth || 1);
     const monthName = MONTHS[monthNum - 1] || "ENERO";
+
+    const normalizeUnitKey = (str = "") =>
+      String(str).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+
+    const yearTxCredits = state.transactions.filter(
+      (t) => Number(t.fiscal_year) === year && Number(t.credit || 0) > 0
+    );
+
     const rows = state.units.map((u) => {
       const uy = state.unitYears.find((x) => x.unit_id === u.id && Number(x.fiscal_year) === year);
-      const pay = state.alicuotaPayments.find((p) => p.unit_id === u.id && Number(p.fiscal_year) === year && Number(p.month_num) === monthNum);
+      const pay = state.alicuotaPayments.find(
+        (p) => p.unit_id === u.id && Number(p.fiscal_year) === year && Number(p.month_num) === monthNum
+      );
+
+      // Cruzar pagos importados en condo_transactions para el mes y unidad
+      const unitCodeClean = String(u.unit_code || "").trim().toUpperCase();
+      const ownerClean = String(u.owner_name || "").trim().toUpperCase();
+      const matchedTx = yearTxCredits.filter((t) => {
+        const txMonth = Number(String(t.tx_date || "").slice(5, 7));
+        if (txMonth !== monthNum) return false;
+        const blob = `${t.detail || ""} ${t.concept || ""} ${t.account_label || ""}`.toUpperCase();
+        if (unitCodeClean && (blob.startsWith(unitCodeClean + "_") || blob.includes(unitCodeClean + " ") || blob.includes(unitCodeClean + "_"))) {
+          return true;
+        }
+        return ownerClean && ownerClean.length >= 5 && blob.includes(ownerClean);
+      });
+
+      const txPaidMonth = matchedTx.reduce((acc, t) => acc + Number(t.credit || 0), 0);
+      const txDocs = [...new Set(matchedTx.map((t) => (t.doc_number || "").trim()).filter(Boolean))];
+
+      // Meses pagados en el año (desde condo_alicuota_payments o condo_transactions)
+      const paidMonths = [];
+      const unpaidMonths = [];
+      for (let m = 1; m <= 12; m++) {
+        const pM = state.alicuotaPayments.find(
+          (p) => p.unit_id === u.id && Number(p.fiscal_year) === year && Number(p.month_num) === m
+        );
+        const hasTxM = yearTxCredits.some((t) => {
+          const txMonth = Number(String(t.tx_date || "").slice(5, 7));
+          if (txMonth !== m) return false;
+          const blob = `${t.detail || ""} ${t.concept || ""}`.toUpperCase();
+          return (unitCodeClean && blob.includes(unitCodeClean)) || (ownerClean && ownerClean.length >= 5 && blob.includes(ownerClean));
+        });
+        const isPaid = (pM && Number(pM.amount_paid || 0) > 0) || hasTxM;
+        if (isPaid) paidMonths.push(MONTHS[m - 1].slice(0, 3));
+        else unpaidMonths.push(MONTHS[m - 1].slice(0, 3));
+      }
+
       const due = pay ? Number(pay.amount_due) : Number(uy?.monthly_fee || 0);
-      const paid = pay ? Number(pay.amount_paid) : 0;
+      const paid = pay ? Number(pay.amount_paid) : txPaidMonth;
       const balance_due = Math.max(0, due - paid);
+      const docRef = pay?.reference_number || txDocs.join(", ") || "";
+
       return {
-        unit_id: u.id, unit_code: u.unit_code, owner_name: u.owner_name, owner_email: u.owner_email || "",
-        due, paid, balance_due,
+        unit_id: u.id,
+        unit_code: u.unit_code,
+        owner_name: u.owner_name,
+        owner_email: u.owner_email || "",
+        due,
+        paid,
+        balance_due,
+        paidCount: paidMonths.length,
+        unpaidMonths,
         payment_method: pay?.payment_method || u.default_payment_method || "transferencia",
-        reference_number: pay?.reference_number || "",
+        reference_number: docRef,
         notes: pay?.notes || ""
       };
+    });
+
+    const totalDueMonth = rows.reduce((a, r) => a + r.due, 0);
+    const totalPaidMonth = rows.reduce((a, r) => a + r.paid, 0);
+    const totalPendingMonth = rows.reduce((a, r) => a + r.balance_due, 0);
+    const unitsWithDebt = rows.filter((r) => r.balance_due > 0 || r.unpaidMonths.length > 0).length;
+
+    // Resumen consolidado por mes del año
+    const monthSummary = MONTHS.map((mLabel, idx) => {
+      const mNum = idx + 1;
+      const txCreditsM = yearTxCredits
+        .filter((t) => Number(String(t.tx_date || "").slice(5, 7)) === mNum)
+        .reduce((a, t) => a + Number(t.credit || 0), 0);
+      const payRowsM = state.alicuotaPayments.filter(
+        (p) => Number(p.fiscal_year) === year && Number(p.month_num) === mNum
+      );
+      const paidM = payRowsM.length
+        ? payRowsM.reduce((a, p) => a + Number(p.amount_paid || 0), 0)
+        : txCreditsM;
+      const dueM = payRowsM.length
+        ? payRowsM.reduce((a, p) => a + Number(p.amount_due || 0), 0)
+        : state.units.reduce((a, u) => {
+            const uy = state.unitYears.find((x) => x.unit_id === u.id && Number(x.fiscal_year) === year);
+            return a + Number(uy?.monthly_fee || 0);
+          }, 0);
+      const pendingM = Math.max(0, dueM - paidM);
+      return { mNum, mLabel, dueM, paidM, pendingM };
     });
 
     container.innerHTML = `
       <div class="page-header">
         <h2>Pago de Alícuotas y Alertas · ${year}</h2>
         <select id="aliMonthSel" class="topbar-select" style="color:#0f172a;background:#fff;border-color:#cbd5e1;">${MONTHS.map((m, i) => `<option value="${i + 1}" ${monthNum === i + 1 ? "selected" : ""}>${m}</option>`).join("")}</select>
+      </div>
+      <div class="kpi-grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px;">
+        <div class="panel-box"><strong>Cuota Mes (${monthName})</strong><div style="font-size:1.3rem;font-weight:700;">${fmtMoney(totalDueMonth)}</div></div>
+        <div class="panel-box"><strong>Recaudado Mes</strong><div style="font-size:1.3rem;font-weight:700;color:#15803d;">${fmtMoney(totalPaidMonth)}</div></div>
+        <div class="panel-box"><strong>Pendiente Mes</strong><div style="font-size:1.3rem;font-weight:700;color:#b91c1c;">${fmtMoney(totalPendingMonth)}</div></div>
+        <div class="panel-box"><strong>Unidades con Pendientes</strong><div style="font-size:1.3rem;font-weight:700;">${unitsWithDebt} / ${rows.length}</div></div>
+      </div>
+      <div class="panel-box">
+        <h3>Consolidado Anual por Mes (${year}) — clic en un mes para inspeccionar</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Mes</th><th class="num">Cuota Estimada</th><th class="num">Pagado / Importado</th><th class="num">Pendiente</th><th>Estado</th></tr></thead>
+          <tbody>
+            ${monthSummary.map((ms) => `<tr>
+              <td><button type="button" class="btn btn-dark btn-sm" data-jump-month="${ms.mNum}">${ms.mLabel}</button></td>
+              <td class="num">${fmtMoney(ms.dueM)}</td>
+              <td class="num">${fmtMoney(ms.paidM)}</td>
+              <td class="num" style="color:${ms.pendingM > 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(ms.pendingM)}</td>
+              <td>${ms.pendingM > 0 ? "⚠️ Con saldo pendiente" : (ms.paidM > 0 ? "✓ Al día" : "Sin registro")}</td>
+            </tr>`).join("")}
+          </tbody>
+        </table></div>
       </div>
       <div class="panel-box">
         <form id="aliPayForm" class="form-grid">
@@ -670,22 +776,30 @@ function renderClientModule() {
           <label>Cuota Mes <input type="number" step="0.01" id="aliDue" required value="0.00" /></label>
           <label>Monto Pagado <input type="number" step="0.01" id="aliPaid" required value="0.00" /></label>
           <label>Medio <select id="aliMethod"><option value="transferencia">transferencia</option><option value="efectivo">efectivo</option><option value="deposito">deposito</option><option value="cheque">cheque</option></select></label>
-          <label>Nro. Transferencia / Recibo <input type="text" id="aliRef" placeholder="Ej. 77498318" /></label>
+          <label>Nro. Documento / Transferencia <input type="text" id="aliRef" placeholder="Ej. 77498318" required /></label>
           <label>Detalle <input type="text" id="aliNotes" placeholder="Observación de asignación" /></label>
           <button type="submit" class="btn btn-success">Registrar Pago</button>
         </form>
       </div>
-      <div class="panel-box"><div class="table-wrap"><table><thead><tr><th>Unidad</th><th>Copropietario</th><th>Correo</th><th class="num">Cuota</th><th class="num">Pagado</th><th class="num">Pendiente</th><th>Medio / Ref</th><th>Alerta</th></tr></thead><tbody>
+      <div class="panel-box"><div class="table-wrap"><table><thead><tr><th>Unidad</th><th>Copropietario</th><th>Correo</th><th class="num">Cuota</th><th class="num">Pagado</th><th class="num">Pendiente</th><th>Nro. Doc / Ref</th><th>Meses Sin Registrar</th><th>Alerta</th></tr></thead><tbody>
         ${rows.map((r) => `<tr>
           <td><strong>${r.unit_code}</strong></td><td>${r.owner_name}</td><td>${r.owner_email || "-"}</td>
           <td class="num">${fmtMoney(r.due)}</td><td class="num">${fmtMoney(r.paid)}</td>
           <td class="num" style="color:${r.balance_due > 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(r.balance_due)}</td>
-          <td>${r.payment_method} ${r.reference_number ? `#${r.reference_number}` : ""}</td>
-          <td>${r.balance_due > 0 ? `<button type="button" class="btn btn-dark btn-sm" data-alert-unit="${r.unit_id}">✉️ Correo</button>` : "✓"}</td>
-        </tr>`).join("") || `<tr><td colspan="8">Sin unidades registradas.</td></tr>`}
+          <td>${r.payment_method} ${r.reference_number ? `<strong>#${r.reference_number}</strong>` : "<span style=\"color:#b91c1c\">Sin doc</span>"}</td>
+          <td><small style="color:${r.unpaidMonths.length ? "#b91c1c" : "#15803d"}">${r.unpaidMonths.length ? r.unpaidMonths.join(", ") : "12/12 al día"}</small></td>
+          <td>${r.balance_due > 0 || r.unpaidMonths.length > 0 ? `<button type="button" class="btn btn-dark btn-sm" data-alert-unit="${r.unit_id}">✉️ Correo</button>` : "✓"}</td>
+        </tr>`).join("") || `<tr><td colspan="9">Sin unidades registradas.</td></tr>`}
       </tbody></table></div></div>`;
 
     document.getElementById("aliMonthSel")?.addEventListener("change", (e) => { state.reportMonth = Number(e.target.value); renderClientModule(); });
+    container.querySelectorAll("[data-jump-month]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.reportMonth = Number(btn.dataset.jumpMonth);
+        renderClientModule();
+      });
+    });
+
     document.getElementById("aliPayForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const unitId = document.getElementById("aliUnitId").value;
@@ -708,8 +822,8 @@ function renderClientModule() {
         await sb.from("condo_transactions").insert({
           workspace_id: state.activeWorkspaceId, created_by: state.user.id,
           tx_date: `${year}-${String(monthNum).padStart(2, "0")}-10`, month_label: monthName, fiscal_year: year,
-          category: "INGRESOS", concept: `ALICUOTA ${monthName} (${method.toUpperCase()})`,
-          detail: `${unit?.unit_code || ""}_${unit?.owner_name || ""} ${ref ? "REF " + ref : ""}`.trim(),
+          category: "INGRESOS", concept: `ALICUOTA ${monthName} (${method.toUpperCase()}) · DOC ${ref || "S/N"}`,
+          detail: `${unit?.unit_code || ""}_${unit?.owner_name || ""} ${ref ? "DOC " + ref : ""} ${notes}`.trim(),
           account_label: "Alicuotas Condominio", rubric_group: "1. Ingresos Ordinarios", rubric_sub: "1.1. Expensa Mensual",
           payment_method: method, doc_number: ref, debit: 0, credit: paid
         });
@@ -727,8 +841,26 @@ function renderClientModule() {
     return;
   }
 
-  // 5. INGRESOS Y GASTOS
+  // 5. INGRESOS Y GASTOS (CONSOLIDADO POR MES + DETALLE FILTRABLE + NRO. DOC)
   if (state.activeModule === "transactions") {
+    const selectedMonth = Number(state.txFilterMonth || 0); // 0 = todos consolidados
+    const selectedCat = state.txFilterCat || "ALL";
+
+    const monthlyConsolidado = MONTHS.map((mName, idx) => {
+      const mNum = idx + 1;
+      const rowsM = yearTx.filter((t) => Number(String(t.tx_date || "").slice(5, 7)) === mNum);
+      const debM = rowsM.reduce((a, t) => a + Number(t.debit || 0), 0);
+      const credM = rowsM.reduce((a, t) => a + Number(t.credit || 0), 0);
+      return { mNum, mName, count: rowsM.length, debM, credM, netM: credM - debM };
+    });
+
+    const filteredTx = yearTx.filter((t) => {
+      const mNum = Number(String(t.tx_date || "").slice(5, 7));
+      const matchMonth = selectedMonth === 0 || mNum === selectedMonth;
+      const matchCat = selectedCat === "ALL" || (t.category || "").toUpperCase() === selectedCat;
+      return matchMonth && matchCat;
+    });
+
     container.innerHTML = `
       <div class="page-header"><h2>Ingresos y Gastos · ${year}</h2></div>
       <div class="panel-box">
@@ -739,28 +871,76 @@ function renderClientModule() {
           <label>Subrubro / Cuenta <input type="text" id="txSub" placeholder="Ej. 1.1. Expensa Mensual" /></label>
           <label>Concepto <input type="text" id="txConcept" required placeholder="Descripción corta" /></label>
           <label>Detalle <input type="text" id="txDetail" placeholder="Unidad / Proveedor / Obs" /></label>
-          <label>Nro. Doc <input type="text" id="txDoc" placeholder="Ej. 001-002-1234" /></label>
+          <label>Nro. Doc <input type="text" id="txDoc" required placeholder="Ej. 001-002-1234" /></label>
           <label>Monto ($) <input type="number" step="0.01" id="txAmount" required value="0.00" /></label>
           <button type="submit" class="btn btn-success">Registrar Movimiento</button>
         </form>
       </div>
       <div class="panel-box">
+        <h3>Consolidado Mensual (${year})</h3>
         <div class="table-wrap"><table>
-          <thead><tr><th>Fecha</th><th>Categoría</th><th>Rubro</th><th>Concepto / Detalle</th><th>Doc</th><th class="num">Débito</th><th class="num">Crédito</th><th>Acción</th></tr></thead>
+          <thead><tr><th>Mes</th><th class="num">Movimientos</th><th class="num">Débitos (Gastos)</th><th class="num">Créditos (Ingresos)</th><th class="num">Neto</th><th>Acción</th></tr></thead>
           <tbody>
-            ${yearTx.map((t) => `<tr>
-              <td>${t.tx_date}</td>
-              <td>${t.category}</td>
-              <td>${t.rubric_group || t.account_label || "-"}</td>
-              <td><strong>${t.concept || ""}</strong><br><small style="color:#64748b">${t.detail || ""}</small></td>
-              <td>${t.doc_number || "-"}</td>
-              <td class="num">${fmtMoney(t.debit)}</td>
-              <td class="num">${fmtMoney(t.credit)}</td>
-              <td><button type="button" class="btn btn-dark btn-sm" data-del-tx="${t.id}">Eliminar</button></td>
-            </tr>`).join("") || `<tr><td colspan="8">Sin movimientos registrados en ${year}.</td></tr>`}
+            ${monthlyConsolidado.map((mc) => `<tr>
+              <td><strong>${mc.mName}</strong></td>
+              <td class="num">${mc.count}</td>
+              <td class="num">${fmtMoney(mc.debM)}</td>
+              <td class="num">${fmtMoney(mc.credM)}</td>
+              <td class="num" style="color:${mc.netM < 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(mc.netM)}</td>
+              <td><button type="button" class="btn btn-dark btn-sm" data-filter-month="${mc.mNum}">Ver detalle</button></td>
+            </tr>`).join("")}
+          </tbody>
+        </table></div>
+      </div>
+      <div class="panel-box">
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+          <h3 style="margin:0;">Detalle de Movimientos (${filteredTx.length})</h3>
+          <select id="txMonthFilter" class="topbar-select" style="color:#0f172a;background:#fff;border-color:#cbd5e1;">
+            <option value="0" ${selectedMonth === 0 ? "selected" : ""}>Todos los meses</option>
+            ${MONTHS.map((m, i) => `<option value="${i + 1}" ${selectedMonth === i + 1 ? "selected" : ""}>${m}</option>`).join("")}
+          </select>
+          <select id="txCatFilter" class="topbar-select" style="color:#0f172a;background:#fff;border-color:#cbd5e1;">
+            <option value="ALL" ${selectedCat === "ALL" ? "selected" : ""}>Todas las categorías</option>
+            <option value="INGRESOS" ${selectedCat === "INGRESOS" ? "selected" : ""}>INGRESOS</option>
+            <option value="GASTOS" ${selectedCat === "GASTOS" ? "selected" : ""}>GASTOS</option>
+          </select>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Fecha</th><th>Categoría</th><th>Rubro</th><th>Concepto / Detalle</th><th>Nro. Doc</th><th class="num">Débito</th><th class="num">Crédito</th><th>Acción</th></tr></thead>
+          <tbody>
+            ${filteredTx.map((t) => {
+              const docVal = (t.doc_number || "").trim();
+              const detailTxt = t.detail || "";
+              const detailWithDoc = docVal && !detailTxt.includes(docVal) ? `${detailTxt} · Doc: ${docVal}`.trim() : detailTxt;
+              return `<tr>
+                <td>${t.tx_date}</td>
+                <td>${t.category}</td>
+                <td>${t.rubric_group || t.account_label || "-"}</td>
+                <td><strong>${t.concept || ""}</strong><br><small style="color:#64748b">${detailWithDoc || "-"}</small></td>
+                <td><strong>${docVal || "-"}</strong></td>
+                <td class="num">${fmtMoney(t.debit)}</td>
+                <td class="num">${fmtMoney(t.credit)}</td>
+                <td><button type="button" class="btn btn-dark btn-sm" data-del-tx="${t.id}">Eliminar</button></td>
+              </tr>`;
+            }).join("") || `<tr><td colspan="8">Sin movimientos registrados para el filtro seleccionado.</td></tr>`}
           </tbody>
         </table></div>
       </div>`;
+
+    document.getElementById("txMonthFilter")?.addEventListener("change", (e) => {
+      state.txFilterMonth = Number(e.target.value);
+      renderClientModule();
+    });
+    document.getElementById("txCatFilter")?.addEventListener("change", (e) => {
+      state.txFilterCat = e.target.value;
+      renderClientModule();
+    });
+    container.querySelectorAll("[data-filter-month]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.txFilterMonth = Number(btn.dataset.filterMonth);
+        renderClientModule();
+      });
+    });
 
     document.getElementById("txForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -768,6 +948,8 @@ function renderClientModule() {
       const dt = new Date(`${txDate}T12:00:00`);
       const category = document.getElementById("txCat").value;
       const amount = parseFloat(document.getElementById("txAmount").value || "0");
+      const docNumber = document.getElementById("txDoc").value.trim();
+      const detailBase = document.getElementById("txDetail").value.trim();
       if (amount <= 0) { alert("Ingresa un monto mayor a 0."); return; }
       const { error } = await sb.from("condo_transactions").insert({
         workspace_id: state.activeWorkspaceId,
@@ -780,8 +962,8 @@ function renderClientModule() {
         rubric_sub: document.getElementById("txSub").value.trim(),
         account_label: document.getElementById("txSub").value.trim(),
         concept: document.getElementById("txConcept").value.trim(),
-        detail: document.getElementById("txDetail").value.trim(),
-        doc_number: document.getElementById("txDoc").value.trim(),
+        detail: docNumber ? `${detailBase} (Doc: ${docNumber})`.trim() : detailBase,
+        doc_number: docNumber,
         debit: category === "GASTOS" ? amount : 0,
         credit: category === "INGRESOS" ? amount : 0
       });
@@ -792,7 +974,6 @@ function renderClientModule() {
 
     container.querySelectorAll("[data-del-tx]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        if (!confirm("¿Eliminar este movimiento?")) return;
         const { error } = await sb.from("condo_transactions").delete().eq("id", btn.dataset.delTx);
         if (error) { alert(error.message); return; }
         await loadWorkspaceData();
@@ -1006,10 +1187,14 @@ function renderClientModule() {
             <option value="units" ${state.importType === "units" ? "selected" : ""}>Unidades, Correos y Cartera (CxC)</option>
           </select></label>
           <label>Año <select id="importYearSelect">${FISCAL_YEARS.map((y) => `<option value="${y}" ${Number(state.importYear)===y?"selected":""}>${y}</option>`).join("")}</select></label>
-          <label>Archivo CSV/XLSX <input type="file" id="importFileInput" accept=".csv,.txt,.xlsx,.xls" /></label>
+          <label>Archivo CSV/XLSX
+            <input type="file" id="importFileInput" accept=".csv,.txt,.xlsx,.xls" />
+            <span id="importFileBadge" class="file-badge">${state.importFileName ? `Archivo: ${state.importFileName}` : "Sin archivo cargado"}</span>
+          </label>
           <button type="button" class="btn btn-primary" id="validateImportBtn">Validar</button>
         </div>
         <textarea id="importCsvText" rows="6" style="width:100%;margin-top:12px;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-family:monospace;"></textarea>
+        ${state.importLastSavedSummary ? `<div class="status-msg" style="margin-top:10px;">${state.importLastSavedSummary}</div>` : ""}
       </div>
       <div class="kpi-grid">
         <div class="kpi-card"><div class="kpi-label">Válidas</div><div class="kpi-value">${prev.valid.length}</div></div>
@@ -1019,11 +1204,20 @@ function renderClientModule() {
       </div>
       <button type="button" class="btn btn-success" id="commitImportBtn" ${prev.valid.length ? "" : "disabled"}>Guardar en Supabase</button>`;
 
-    document.getElementById("importTypeSelect")?.addEventListener("change", (e) => { state.importType = e.target.value; renderClientModule(); });
-    document.getElementById("importYearSelect")?.addEventListener("change", (e) => { state.importYear = Number(e.target.value); });
+    document.getElementById("importTypeSelect")?.addEventListener("change", (e) => {
+      state.importType = e.target.value;
+      state.importPreview = { valid: [], errors: [], totalDebit: 0, totalCredit: 0 };
+      renderClientModule();
+    });
+    document.getElementById("importYearSelect")?.addEventListener("change", (e) => {
+      state.importYear = Number(e.target.value);
+      state.importPreview = { valid: [], errors: [], totalDebit: 0, totalCredit: 0 };
+    });
     document.getElementById("importFileInput")?.addEventListener("change", async (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
+      state.importFileName = f.name;
+      state.importPreview = { valid: [], errors: [], totalDebit: 0, totalCredit: 0 };
       if (/\.xlsx?$/i.test(f.name) && window.XLSX) {
         const buf = await f.arrayBuffer();
         const wb = window.XLSX.read(buf, { type: "array" });
@@ -1044,6 +1238,9 @@ function renderClientModule() {
     });
     document.getElementById("commitImportBtn")?.addEventListener("click", async () => {
       if (!state.importPreview.valid.length) return;
+      const countSaved = state.importPreview.valid.length;
+      const debSaved = state.importPreview.totalDebit;
+      const credSaved = state.importPreview.totalCredit;
       if (state.importType === "transactions") {
         const { error } = await sb.from("condo_transactions").insert(state.importPreview.valid);
         if (error) { alert(error.message); return; }
@@ -1065,6 +1262,7 @@ function renderClientModule() {
           if (uyErr) { alert(uyErr.message); return; }
         }
       }
+      state.importLastSavedSummary = `Último lote guardado (${state.importFileName || "CSV"}): ${countSaved} filas · Débitos ${fmtMoney(debSaved)} · Créditos ${fmtMoney(credSaved)}.`;
       state.importPreview = { valid: [], errors: [], totalDebit: 0, totalCredit: 0 };
       await loadWorkspaceData();
       renderClientModule();
@@ -1072,7 +1270,6 @@ function renderClientModule() {
     });
     return;
   }
-
 
   // 12. AUDITORÍA (REGISTROS CONTABLES Y CAMBIOS DE ADMINISTRACIÓN)
   if (state.activeModule === "auditLog") {

@@ -1,8 +1,5 @@
 /* ==========================================================================
    NEXORA CONDOMINIOS - ESTÁNDAR VISUAL
-   Top bar: #071426 | Sidebar: #0f223d | Cards: #ffffff
-   Acciones: Azul #1d4ed8 | Verde #15803d
-   Responsive: @media (max-width: 880px)
    ========================================================================== */
 
 :root {
@@ -33,7 +30,6 @@ body {
 
 .hidden { display: none !important; }
 
-/* ---- Botones ---- */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -59,7 +55,6 @@ body {
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .full-width { width: 100%; }
 
-/* ---- Landing ---- */
 .landing-page {
   min-height: 100vh;
   background: linear-gradient(135deg, #071426 0%, #0f223d 60%, #1e3a5f 100%);
@@ -99,7 +94,6 @@ body {
 .hero-content h1 { font-size: 36px; margin-bottom: 16px; }
 .hero-content p { font-size: 16px; color: #cbd5e1; margin-bottom: 28px; }
 
-/* ---- Modal Auth ---- */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -155,7 +149,6 @@ body {
   font-size: 14px;
 }
 
-/* ---- App Shell ---- */
 .app-shell { display: flex; flex-direction: column; min-height: 100vh; }
 
 .topbar {
@@ -295,6 +288,18 @@ body {
   font-size: 13px;
 }
 
+.file-badge {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 4px 8px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .table-wrap { width: 100%; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { padding: 9px 10px; border-bottom: 1px solid var(--border-light); text-align: left; }
@@ -316,7 +321,6 @@ th { background: #f8fafc; font-weight: 700; color: var(--text-muted); }
   border-color: #fecaca;
 }
 
-/* ---- Responsive ---- */
 @media (max-width: 880px) {
   .mobile-menu-btn { display: inline-flex; }
   .app-body { position: relative; }
