@@ -1,5 +1,5 @@
 /* ============================================================================
-   NEXORA CONDOMINIOS · EXECUTIVE DESIGN SYSTEM (v20261230)
+   NEXORA CONDOMINIOS · EXECUTIVE DESIGN SYSTEM (v20261234)
    ============================================================================ */
 :root {
   --navy: #0b1628;
@@ -334,4 +334,27 @@ th { background: #f8fafc; color: #334155; font-weight: 700; }
 .promo-badge {
   background: #10b981; color: #052e16; font-weight: 800; font-size: 10px;
   padding: 2px 7px; border-radius: 99px; letter-spacing: 0.04em;
+}
+
+/* EXECUTIVE SEARCH & ACCORDION CONTROLS */
+.exec-toolbar {
+  display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+  margin-bottom: 12px;
+}
+.exec-search-input {
+  flex: 1; min-width: 220px; padding: 9px 12px;
+  border: 1px solid #cbd5e1; border-radius: 10px; font-size: 13.5px;
+  background: #fff; color: #0f172a;
+}
+.exec-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+  background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe;
+}
+.exec-chip-ok { background: #dcfce7; color: #166534; border-color: #86efac; }
+.exec-chip-warn { background: #fef3c7; color: #92400e; border-color: #fde68a; }
+.exec-detail-row td { background: #f8fafc; padding: 12px 14px; }
+.exec-detail-box {
+  border-left: 3px solid #2563eb; padding: 8px 12px; background: #fff;
+  border-radius: 8px; border: 1px solid #e2e8f0; border-left-width: 3px;
 }

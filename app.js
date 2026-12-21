@@ -133,6 +133,11 @@ const state = {
   importLastSavedSummary: "",
   txFilterMonth: 0,
   txFilterCat: "ALL",
+  txSearchQuery: "",
+  txExpandedMonth: null,
+  unitSearchQuery: "",
+  aliSearchQuery: "",
+  aliExpandedUnitId: null,
   lastActivityAt: Date.now()
 };
 
@@ -966,14 +971,26 @@ function renderClientModule() {
 
   // 3. UNIDADES Y ALÍCUOTAS
   if (state.activeModule === "units") {
+    const qUnit = (state.unitSearchQuery || "").trim().toLowerCase();
     const unitRows = state.units.map((u) => {
       const uy = state.unitYears.find((x) => x.unit_id === u.id && Number(x.fiscal_year) === year);
+      const paysYear = state.alicuotaPayments.filter((p) => p.unit_id === u.id && Number(p.fiscal_year) === year);
+      const inferredFee = paysYear.length
+        ? Math.max(...paysYear.map((p) => Number(p.amount_due || p.amount_paid || 0)))
+        : 0;
+      const monthlyFeeVal = Number(uy?.monthly_fee || 0) > 0 ? Number(uy.monthly_fee) : inferredFee;
+      const openingCxcVal = Number(uy?.opening_receivable || uy?.monthly_fee_due || 0);
+      const totalPaidYear = paysYear.reduce((a, p) => a + Number(p.amount_paid || 0), 0);
       return {
         ...u,
-        monthly_fee: Number(uy?.monthly_fee || 0),
-        opening_receivable: Number(uy?.opening_receivable || 0),
+        monthly_fee: monthlyFeeVal,
+        opening_receivable: openingCxcVal,
+        total_paid_year: totalPaidYear,
         active: uy ? uy.active : true
       };
+    }).filter((u) => {
+      if (!qUnit) return true;
+      return `${u.unit_code} ${u.owner_name} ${u.owner_email || ""}`.toLowerCase().includes(qUnit);
     });
 
     container.innerHTML = `
@@ -989,17 +1006,26 @@ function renderClientModule() {
         </form>
       </div>
       <div class="panel-box">
+        <div class="exec-toolbar">
+          <input type="search" id="unitSearchInput" class="exec-search-input" placeholder="🔍 Buscar unidad, copropietario o correo..." value="${state.unitSearchQuery || ""}" />
+          <button type="button" class="btn btn-primary btn-sm" id="unitSearchBtn">Buscar</button>
+          ${state.unitSearchQuery ? `<button type="button" class="btn btn-dark btn-sm" id="unitClearSearchBtn">Limpiar</button>` : ""}
+        </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Unidad</th><th>Copropietario</th><th>Correo</th><th class="num">Alícuota Mensual</th><th class="num">Saldo Inicial CxC</th><th>Acción</th></tr></thead>
+          <thead><tr><th>Unidad</th><th>Copropietario</th><th>Correo</th><th class="num">Alícuota Mensual</th><th class="num">Saldo Inicial CxC</th><th class="num">Pagado ${year}</th><th>Acción</th></tr></thead>
           <tbody>
             ${unitRows.map((u) => `<tr>
               <td><strong>${u.unit_code}</strong></td>
               <td>${u.owner_name}</td>
               <td>${u.owner_email || "-"}</td>
-              <td class="num">${fmtMoney(u.monthly_fee)}</td>
+              <td class="num"><strong>${fmtMoney(u.monthly_fee)}</strong></td>
               <td class="num">${fmtMoney(u.opening_receivable)}</td>
-              <td><button type="button" class="btn btn-dark btn-sm" data-del-unit="${u.id}">Eliminar</button></td>
-            </tr>`).join("") || `<tr><td colspan="6">Sin unidades registradas para ${year}.</td></tr>`}
+              <td class="num"><span class="exec-chip ${u.total_paid_year > 0 ? "exec-chip-ok" : ""}">${fmtMoney(u.total_paid_year)}</span></td>
+              <td style="white-space:nowrap;">
+                <button type="button" class="btn btn-primary btn-sm" data-edit-unit="${u.id}" data-fee="${u.monthly_fee}" data-cxc="${u.opening_receivable}" data-owner="${encodeURIComponent(u.owner_name)}" data-email="${encodeURIComponent(u.owner_email || "")}">Editar</button>
+                <button type="button" class="btn btn-dark btn-sm" data-del-unit="${u.id}">Eliminar</button>
+              </td>
+            </tr>`).join("") || `<tr><td colspan="7">Sin unidades que coincidan con la búsqueda en ${year}.</td></tr>`}
           </tbody>
         </table></div>
       </div>`;
@@ -1045,6 +1071,31 @@ function renderClientModule() {
       renderClientModule();
     });
 
+    const applyUnitSearch = () => {
+      state.unitSearchQuery = (document.getElementById("unitSearchInput")?.value || "").trim();
+      renderClientModule();
+    };
+    document.getElementById("unitSearchBtn")?.addEventListener("click", applyUnitSearch);
+    document.getElementById("unitClearSearchBtn")?.addEventListener("click", () => {
+      state.unitSearchQuery = "";
+      renderClientModule();
+    });
+    document.getElementById("unitSearchInput")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); applyUnitSearch(); }
+    });
+    container.querySelectorAll("[data-edit-unit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const unitId = btn.dataset.editUnit;
+        const unit = state.units.find((x) => x.id === unitId);
+        if (!unit) return;
+        document.getElementById("unitCode").value = unit.unit_code || "";
+        document.getElementById("unitOwner").value = decodeURIComponent(btn.dataset.owner || "");
+        document.getElementById("unitEmail").value = decodeURIComponent(btn.dataset.email || "");
+        document.getElementById("unitFee").value = Number(btn.dataset.fee || 0).toFixed(2);
+        document.getElementById("unitOpenCxc").value = Number(btn.dataset.cxc || 0).toFixed(2);
+        document.getElementById("unitFee").focus();
+      });
+    });
     container.querySelectorAll("[data-del-unit]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         if (!confirm("¿Eliminar esta unidad y sus registros asociados?")) return;
@@ -1190,24 +1241,59 @@ function renderClientModule() {
           </label>
           <label>Cuota Mes <input type="number" step="0.01" id="aliDue" required value="0.00" /></label>
           <label>Monto Pagado <input type="number" step="0.01" id="aliPaid" required value="0.00" /></label>
-          <label>Medio <select id="aliMethod"><option value="transferencia">transferencia</option><option value="efectivo">efectivo</option><option value="deposito">deposito</option><option value="cheque">cheque</option></select></label>
-          <label>Nro. Documento / Transferencia <input type="text" id="aliRef" placeholder="Ej. 77498318" required /></label>
+          <label>Medio <select id="aliMethod"><option value="transferencia">transferencia</option><option value="deposito">deposito</option><option value="cheque">cheque</option><option value="efectivo">efectivo</option></select></label>
+          <label>Nro. Comprobante / Transferencia <input type="text" id="aliRef" placeholder="Ej. TRF-77498318" required /></label>
           <label>Detalle <input type="text" id="aliNotes" placeholder="Observación de asignación" /></label>
           <button type="submit" class="btn btn-success">Registrar Pago</button>
         </form>
       </div>
-      <div class="panel-box"><div class="table-wrap"><table><thead><tr><th>Unidad</th><th>Copropietario</th><th>Correo</th><th class="num">Cuota</th><th class="num">Pagado</th><th class="num">Pendiente</th><th>Nro. Doc / Ref</th><th>Meses Sin Registrar</th><th>Alerta</th></tr></thead><tbody>
-        ${rows.map((r) => `<tr>
-          <td><strong>${r.unit_code}</strong></td><td>${r.owner_name}</td><td>${r.owner_email || "-"}</td>
-          <td class="num">${fmtMoney(r.due)}</td><td class="num">${fmtMoney(r.paid)}</td>
-          <td class="num" style="color:${r.balance_due > 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(r.balance_due)}</td>
-          <td>${r.payment_method} ${r.reference_number ? `<strong>#${r.reference_number}</strong>` : "<span style=\"color:#b91c1c\">Sin doc</span>"}</td>
-          <td><small style="color:${r.unpaidMonths.length ? "#b91c1c" : "#15803d"}">${r.unpaidMonths.length ? r.unpaidMonths.join(", ") : "12/12 al día"}</small></td>
-          <td>${r.balance_due > 0 || r.unpaidMonths.length > 0 ? `<button type="button" class="btn btn-dark btn-sm" data-alert-unit="${r.unit_id}">✉️ Correo</button>` : "✓"}</td>
-        </tr>`).join("") || `<tr><td colspan="9">Sin unidades registradas.</td></tr>`}
+      <div class="panel-box">
+        <div class="exec-toolbar">
+          <input type="search" id="aliSearchInput" class="exec-search-input" placeholder="🔍 Buscar propietario, unidad o comprobante..." value="${state.aliSearchQuery || ""}" />
+          <button type="button" class="btn btn-primary btn-sm" id="aliSearchBtn">Buscar</button>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th>Unidad</th><th>Copropietario</th><th>Correo</th><th class="num">Cuota</th><th class="num">Pagado</th><th class="num">Pendiente</th><th>Comprobante / Ref</th><th>Desglose</th><th>Alerta</th></tr></thead><tbody>
+        ${rows.filter((r) => {
+          const q = (state.aliSearchQuery || "").trim().toLowerCase();
+          if (!q) return true;
+          return `${r.unit_code} ${r.owner_name} ${r.owner_email || ""} ${r.reference_number || ""}`.toLowerCase().includes(q);
+        }).map((r) => {
+          const isExp = state.aliExpandedUnitId === r.unit_id;
+          const unitPays = state.alicuotaPayments.filter((p) => p.unit_id === r.unit_id && Number(p.fiscal_year) === year);
+          const monthBreakdown = MONTHS.map((mLbl, idx) => {
+            const mN = idx + 1;
+            const pObj = unitPays.find((p) => Number(p.month_num) === mN);
+            const amt = pObj ? Number(pObj.amount_paid || 0) : 0;
+            const ref = pObj?.reference_number ? `#${pObj.reference_number}` : "-";
+            return `<span class="exec-chip ${amt > 0 ? "exec-chip-ok" : "exec-chip-warn"}">${mLbl.slice(0,3)}: ${fmtMoney(amt)} (${ref})</span>`;
+          }).join(" ");
+          return `<tr>
+            <td><strong>${r.unit_code}</strong></td><td>${r.owner_name}</td><td>${r.owner_email || "-"}</td>
+            <td class="num">${fmtMoney(r.due)}</td><td class="num">${fmtMoney(r.paid)}</td>
+            <td class="num" style="color:${r.balance_due > 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(r.balance_due)}</td>
+            <td>${r.payment_method} ${r.reference_number ? `<span class="exec-chip">#${r.reference_number}</span>` : "<span class=\"exec-chip exec-chip-warn\">Sin comprobante</span>"}</td>
+            <td><button type="button" class="btn btn-dark btn-sm" data-expand-unit="${r.unit_id}">${isExp ? "Ocultar" : "Ver 12 meses"}</button></td>
+            <td>${r.balance_due > 0 || r.unpaidMonths.length > 0 ? `<button type="button" class="btn btn-dark btn-sm" data-alert-unit="${r.unit_id}">✉️ Correo</button>` : "✓"}</td>
+          </tr>${isExp ? `<tr class="exec-detail-row"><td colspan="9"><div class="exec-detail-box"><strong>Desglose anual (${year}) · ${r.unit_code} - ${r.owner_name}:</strong><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${monthBreakdown}</div></div></td></tr>` : ""}`;
+        }).join("") || `<tr><td colspan="9">Sin unidades registradas.</td></tr>`}
       </tbody></table></div></div>`;
 
     document.getElementById("aliMonthSel")?.addEventListener("change", (e) => { state.reportMonth = Number(e.target.value); renderClientModule(); });
+    const applyAliSearch = () => {
+      state.aliSearchQuery = (document.getElementById("aliSearchInput")?.value || "").trim();
+      renderClientModule();
+    };
+    document.getElementById("aliSearchBtn")?.addEventListener("click", applyAliSearch);
+    document.getElementById("aliSearchInput")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); applyAliSearch(); }
+    });
+    container.querySelectorAll("[data-expand-unit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const uid = btn.dataset.expandUnit;
+        state.aliExpandedUnitId = state.aliExpandedUnitId === uid ? null : uid;
+        renderClientModule();
+      });
+    });
     container.querySelectorAll("[data-jump-month]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.reportMonth = Number(btn.dataset.jumpMonth);
@@ -1269,11 +1355,14 @@ function renderClientModule() {
       return { mNum, mName, count: rowsM.length, debM, credM, netM: credM - debM };
     });
 
+    const qTx = (state.txSearchQuery || "").trim().toLowerCase();
     const filteredTx = yearTx.filter((t) => {
       const mNum = Number(String(t.tx_date || "").slice(5, 7));
       const matchMonth = selectedMonth === 0 || mNum === selectedMonth;
       const matchCat = selectedCat === "ALL" || (t.category || "").toUpperCase() === selectedCat;
-      return matchMonth && matchCat;
+      const blob = `${t.concept || ""} ${t.detail || ""} ${t.doc_number || ""} ${t.rubric_group || ""} ${t.account_label || ""}`.toLowerCase();
+      const matchQuery = !qTx || blob.includes(qTx);
+      return matchMonth && matchCat && matchQuery;
     });
 
     container.innerHTML = `
@@ -1292,18 +1381,28 @@ function renderClientModule() {
         </form>
       </div>
       <div class="panel-box">
-        <h3>Consolidado Mensual (${year})</h3>
+        <h3>Consolidado Mensual (${year}) — clic para desglosar</h3>
         <div class="table-wrap"><table>
-          <thead><tr><th>Mes</th><th class="num">Movimientos</th><th class="num">Débitos (Gastos)</th><th class="num">Créditos (Ingresos)</th><th class="num">Neto</th><th>Acción</th></tr></thead>
+          <thead><tr><th>Mes</th><th class="num">Movimientos</th><th class="num">Débitos (Gastos)</th><th class="num">Créditos (Ingresos)</th><th class="num">Neto</th><th>Desglose</th></tr></thead>
           <tbody>
-            ${monthlyConsolidado.map((mc) => `<tr>
-              <td><strong>${mc.mName}</strong></td>
-              <td class="num">${mc.count}</td>
-              <td class="num">${fmtMoney(mc.debM)}</td>
-              <td class="num">${fmtMoney(mc.credM)}</td>
-              <td class="num" style="color:${mc.netM < 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(mc.netM)}</td>
-              <td><button type="button" class="btn btn-dark btn-sm" data-filter-month="${mc.mNum}">Ver detalle</button></td>
-            </tr>`).join("")}
+            ${monthlyConsolidado.map((mc) => {
+              const isOpen = Number(state.txExpandedMonth) === mc.mNum;
+              const monthRows = yearTx.filter((t) => Number(String(t.tx_date || "").slice(5, 7)) === mc.mNum);
+              const detailHtml = monthRows.length
+                ? monthRows.map((t) => `<li><strong>${t.tx_date}</strong> · ${t.category} · ${t.concept || ""} · <span class="exec-chip">#${t.doc_number || "S/N"}</span> · Ing: <strong>${fmtMoney(t.credit)}</strong> / Egr: <strong>${fmtMoney(t.debit)}</strong></li>`).join("")
+                : "<li>Sin movimientos en este mes.</li>";
+              return `<tr>
+                <td><strong>${mc.mName}</strong></td>
+                <td class="num">${mc.count}</td>
+                <td class="num">${fmtMoney(mc.debM)}</td>
+                <td class="num">${fmtMoney(mc.credM)}</td>
+                <td class="num" style="color:${mc.netM < 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(mc.netM)}</td>
+                <td style="white-space:nowrap;">
+                  <button type="button" class="btn btn-primary btn-sm" data-toggle-month="${mc.mNum}">${isOpen ? "Ocultar" : "Desglosar"}</button>
+                  <button type="button" class="btn btn-dark btn-sm" data-filter-month="${mc.mNum}">Filtrar abajo</button>
+                </td>
+              </tr>${isOpen ? `<tr class="exec-detail-row"><td colspan="6"><div class="exec-detail-box"><strong>Desglose de ${mc.mName} ${year}:</strong><ul style="margin:6px 0 0 18px;font-size:12.5px;">${detailHtml}</ul></div></td></tr>` : ""}`;
+            }).join("")}
           </tbody>
         </table></div>
       </div>
@@ -1319,6 +1418,8 @@ function renderClientModule() {
             <option value="INGRESOS" ${selectedCat === "INGRESOS" ? "selected" : ""}>INGRESOS</option>
             <option value="GASTOS" ${selectedCat === "GASTOS" ? "selected" : ""}>GASTOS</option>
           </select>
+          <input type="search" id="txSearchInput" class="exec-search-input" placeholder="🔍 Buscar por nombre, concepto o comprobante..." value="${state.txSearchQuery || ""}" />
+          <button type="button" class="btn btn-primary btn-sm" id="txSearchBtn">Buscar</button>
         </div>
         <div class="table-wrap"><table>
           <thead><tr><th>Fecha</th><th>Categoría</th><th>Rubro</th><th>Concepto / Detalle</th><th>Nro. Doc</th><th class="num">Débito</th><th class="num">Crédito</th><th>Acción</th></tr></thead>
@@ -1349,6 +1450,21 @@ function renderClientModule() {
     document.getElementById("txCatFilter")?.addEventListener("change", (e) => {
       state.txFilterCat = e.target.value;
       renderClientModule();
+    });
+    container.querySelectorAll("[data-toggle-month]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const m = Number(btn.dataset.toggleMonth);
+        state.txExpandedMonth = state.txExpandedMonth === m ? null : m;
+        renderClientModule();
+      });
+    });
+    const applyTxSearch = () => {
+      state.txSearchQuery = (document.getElementById("txSearchInput")?.value || "").trim();
+      renderClientModule();
+    };
+    document.getElementById("txSearchBtn")?.addEventListener("click", applyTxSearch);
+    document.getElementById("txSearchInput")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); applyTxSearch(); }
     });
     container.querySelectorAll("[data-filter-month]").forEach((btn) => {
       btn.addEventListener("click", () => {
