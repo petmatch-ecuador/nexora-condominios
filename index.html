@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nexora Condominios · Sistema Contable</title>
-  <link rel="stylesheet" href="styles.css?v=20261222" />
+  <link rel="stylesheet" href="styles.css?v=20261223" />
   <!-- Supabase JS v2 -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <!-- SheetJS (lectura directa de .xlsx/.xls/.csv en el navegador) -->
@@ -49,13 +49,13 @@
       </div>
 
       <div class="auth-tabs">
-        <button type="button" class="auth-tab active" data-auth-tab="login">Iniciar Sesión</button>
-        <button type="button" class="auth-tab" data-auth-tab="demo">Demo 3 Días</button>
+        <button type="button" class="auth-tab active" data-auth-tab="login" onclick="window.switchAuthTab && window.switchAuthTab('login')">Iniciar Sesión</button>
+        <button type="button" class="auth-tab" data-auth-tab="demo" onclick="window.switchAuthTab && window.switchAuthTab('demo')">Demo 3 Días</button>
       </div>
 
       <div id="authMessage" class="status-msg hidden"></div>
 
-      <form id="loginForm" class="auth-form">
+      <form id="loginForm" class="auth-form" onsubmit="return window.handleNexoraLogin ? window.handleNexoraLogin(event) : false;">
         <label>Correo electrónico
           <input type="email" id="loginEmail" required placeholder="usuario@correo.com" />
         </label>
@@ -65,7 +65,7 @@
         <button type="submit" class="btn btn-primary full-width">Ingresar</button>
       </form>
 
-      <form id="demoForm" class="auth-form hidden">
+      <form id="demoForm" class="auth-form hidden" onsubmit="return window.handleNexoraDemo ? window.handleNexoraDemo(event) : false;">
         <label>Nombre del Condominio / Edificio
           <input type="text" id="demoCondoName" required placeholder="Ej. Edificio Rocafuerte" />
         </label>
@@ -162,6 +162,6 @@
       if (m) m.classList.add("hidden");
     };
   </script>
-  <script src="app-v2.js?v=20261222"></script>
+  <script src="app-v2.js?v=20261223"></script>
 </body>
 </html>

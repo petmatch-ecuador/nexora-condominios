@@ -1471,3 +1471,61 @@ document.addEventListener("DOMContentLoaded", async () => {
 window.openAuthModal = openAuthModal;
 window.closeAuthModal = closeAuthModal;
 window.switchAuthTab = switchAuthTab;
+
+
+window.handleNexoraLogin = async function (e) {
+  if (e && e.preventDefault) e.preventDefault();
+  const email = (document.getElementById("loginEmail")?.value || "").trim();
+  const password = document.getElementById("loginPassword")?.value || "";
+  if (!sb?.auth) {
+    showAuthMessage("Error: el SDK de Supabase no cargó. Verifica tu conexión o SUPABASE_ANON_KEY.");
+    return false;
+  }
+  showAuthMessage("Validando credenciales...");
+  try {
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) {
+      showAuthMessage(`Error: ${error.message}`);
+      return false;
+    }
+    state.user = data.user;
+    recordUserActivity();
+    await bootstrapSession();
+  } catch (err) {
+    showAuthMessage(`No se pudo iniciar sesión: ${err?.message || err}`);
+  }
+  return false;
+};
+
+window.handleNexoraDemo = async function (e) {
+  if (e && e.preventDefault) e.preventDefault();
+  const condoName = (document.getElementById("demoCondoName")?.value || "").trim();
+  const email = (document.getElementById("demoEmail")?.value || "").trim();
+  const password = document.getElementById("demoPassword")?.value || "";
+  if (!sb?.auth) {
+    showAuthMessage("Error: el SDK de Supabase no cargó. Verifica tu conexión o SUPABASE_ANON_KEY.");
+    return false;
+  }
+  showAuthMessage("Creando cuenta demo...");
+  try {
+    const { data, error } = await sb.auth.signUp({
+      email,
+      password,
+      options: { data: { condo_name: condoName } }
+    });
+    if (error) {
+      showAuthMessage(`Error: ${error.message}`);
+      return false;
+    }
+    if (data?.session?.user) {
+      state.user = data.session.user;
+      recordUserActivity();
+      await bootstrapSession();
+    } else {
+      showAuthMessage("Cuenta demo creada. Revisa tu correo para confirmarla e inicia sesión.");
+    }
+  } catch (err) {
+    showAuthMessage(`No se pudo crear la demo: ${err?.message || err}`);
+  }
+  return false;
+};
