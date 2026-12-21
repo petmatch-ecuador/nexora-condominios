@@ -1,3 +1,86 @@
+
+// Guardia global anti-recarga para formularios de autenticación
+(function () {
+  window.__nexoraLoginFallback = async function (e) {
+    if (e && typeof e.preventDefault === "function") e.preventDefault();
+    if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+    const emailEl = document.getElementById("loginEmail");
+    const passEl = document.getElementById("loginPassword");
+    const msgEl = document.getElementById("authMessage");
+    const showMsg = (txt, isErr) => {
+      if (msgEl) {
+        msgEl.textContent = txt;
+        msgEl.classList.remove("hidden");
+        msgEl.classList.toggle("status-err", !!isErr);
+      }
+    };
+    const email = (emailEl?.value || "").trim();
+    const password = passEl?.value || "";
+    if (!email || !password) {
+      showMsg("Ingresa correo y contraseña.", true);
+      return false;
+    }
+    const client = window.sb || (window.supabase && window.supabase.createClient
+      ? window.supabase.createClient("https://xnujorpjfmzzclirirtg.supabase.co", "sb_publishable_62Q8bmjIM0c94VXJlOUXjg_7VVdOBXL", {
+          auth: { persistSession: true, autoRefreshToken: true, storage: window.localStorage }
+        })
+      : null);
+    if (!client?.auth) {
+      showMsg("Error: el SDK de Supabase no cargó en el navegador.", true);
+      return false;
+    }
+    window.sb = client;
+    showMsg("Validando credenciales en Supabase...", false);
+    try {
+      const { data, error } = await client.auth.signInWithPassword({ email, password });
+      if (error) {
+        const friendly = (error.message || "").toLowerCase().includes("invalid login")
+          ? "Correo o contraseña incorrectos en Supabase."
+          : error.message;
+        showMsg(`Error: ${friendly}`, true);
+        return false;
+      }
+      if (!data?.user) {
+        showMsg("Error: Supabase no devolvió usuario de sesión.", true);
+        return false;
+      }
+      if (typeof state !== "undefined") {
+        state.user = data.user;
+        if (typeof recordUserActivity === "function") recordUserActivity();
+        if (typeof bootstrapSession === "function") {
+          await bootstrapSession();
+          return false;
+        }
+      }
+      // Fallback visual si bootstrapSession aún no estaba listo
+      document.getElementById("authModal")?.classList.add("hidden");
+      document.getElementById("landingPage")?.classList.add("hidden");
+      document.getElementById("appShell")?.classList.remove("hidden");
+      const lbl = document.getElementById("userEmailLabel");
+      if (lbl) lbl.textContent = data.user.email || email;
+    } catch (err) {
+      showMsg(`Error de red/auth: ${err?.message || err}`, true);
+    }
+    return false;
+  };
+
+  if (typeof window.handleNexoraLogin !== "function") {
+    window.handleNexoraLogin = window.__nexoraLoginFallback;
+  }
+
+  document.addEventListener("submit", function (e) {
+    if (e.target && (e.target.id === "loginForm" || e.target.id === "demoForm")) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.target.id === "loginForm") {
+        (window.handleNexoraLogin || window.__nexoraLoginFallback)(e);
+      } else if (typeof window.handleNexoraDemo === "function") {
+        window.handleNexoraDemo(e);
+      }
+    }
+  }, true);
+})();
+
 // ============================================================================
 // NEXORA-CONDOMINIOS - SISTEMA CONTABLE MULTI-AÑO Y MULTI-CONDOMINIO
 // ============================================================================
@@ -12,11 +95,13 @@ const FISCAL_YEARS = [2021, 2022, 2023, 2024, 2025, 2026, 2027];
 const MONTHS = ["ENERO","FEBRERO","MARZO","ABRIL","MAYO","JUNIO","JULIO","AGOSTO","SEPTIEMBRE","OCTUBRE","NOVIEMBRE","DICIEMBRE"];
 
 let sb = null;
+window.sb = null;
 try {
   if (window.supabase && typeof window.supabase.createClient === "function") {
     sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: { persistSession: true, autoRefreshToken: true, storage: window.localStorage }
     });
+    window.sb = sb;
   }
 } catch (err) {
   console.warn("No se pudo inicializar Supabase:", err);
