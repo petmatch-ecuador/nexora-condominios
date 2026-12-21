@@ -89,6 +89,8 @@ const PROJECT_SLUG = "nexora-condominios";
 const SUPABASE_URL = "https://xnujorpjfmzzclirirtg.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_62Q8bmjIM0c94VXJlOUXjg_7VVdOBXL";
 const SUPER_ADMIN_EMAIL = "nexoraec@yahoo.com";
+const GENERAL_ACCOUNTANT_EMAILS = ["nexoraec@yahoo.com", "nexoraecpruebas@yahoo.com"];
+const ACCOUNTING_APPROVAL_STORAGE_PREFIX = "nexora_tx_approvals_";
 const WHATSAPP_PHONE = "593999140028";
 const INACTIVITY_LIMIT_MS = 60 * 60 * 1000;
 const FISCAL_YEARS = [2021, 2022, 2023, 2024, 2025, 2026, 2027];
@@ -140,6 +142,39 @@ const state = {
   aliExpandedUnitId: null,
   lastActivityAt: Date.now()
 };
+
+
+function isGeneralAccountant() {
+  const email = (state.user?.email || "").trim().toLowerCase();
+  return state.isSuperAdmin || GENERAL_ACCOUNTANT_EMAILS.includes(email);
+}
+
+function getTxApprovals() {
+  try {
+    const raw = window.localStorage.getItem(getScopedStorageKey("tx_approvals"));
+    return raw ? JSON.parse(raw) : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function setTxApprovalStatus(txId, status, note = "") {
+  if (!state.activeWorkspaceId || !state.user?.id || !txId) return;
+  const map = getTxApprovals();
+  map[txId] = {
+    status, // "PENDIENTE" | "APROBADO"
+    note,
+    by: state.user.email || state.user.id,
+    at: new Date().toISOString()
+  };
+  window.localStorage.setItem(getScopedStorageKey("tx_approvals"), JSON.stringify(map));
+}
+
+function extractUnitCodeFromDetail(detail = "", concept = "") {
+  const txt = `${detail} ${concept}`.toUpperCase();
+  const m = txt.match(/\b([0-9]{1,2}[A-Z]|DEP[-_ ]?[0-9A-Z]+)\b/);
+  return m ? m[1].replace(/[-_ ]/g, "") : "";
+}
 
 function fmtMoney(val) {
   const n = Number(val || 0);
@@ -975,12 +1010,31 @@ function renderClientModule() {
     const unitRows = state.units.map((u) => {
       const uy = state.unitYears.find((x) => x.unit_id === u.id && Number(x.fiscal_year) === year);
       const paysYear = state.alicuotaPayments.filter((p) => p.unit_id === u.id && Number(p.fiscal_year) === year);
+      const unitCodeClean = String(u.unit_code || "").trim().toUpperCase();
+      const ownerClean = String(u.owner_name || "").trim().toUpperCase();
+      const matchedTxYear = state.transactions.filter((t) => {
+        if (Number(t.fiscal_year) !== year || Number(t.credit || 0) <= 0) return false;
+        const blob = `${t.detail || ""} ${t.concept || ""} ${t.account_label || ""}`.toUpperCase();
+        if (unitCodeClean && (blob.startsWith(unitCodeClean + "_") || blob.includes(unitCodeClean + " ") || blob.includes(unitCodeClean + "_"))) {
+          return true;
+        }
+        return ownerClean && ownerClean.length >= 5 && blob.includes(ownerClean);
+      });
+      const txPaidYear = matchedTxYear.reduce((a, t) => a + Number(t.credit || 0), 0);
+      const paysPaidYear = paysYear.reduce((a, p) => a + Number(p.amount_paid || 0), 0);
+      const totalPaidYear = paysPaidYear > 0 ? paysPaidYear : txPaidYear;
+
+      const byMonthTx = new Map();
+      matchedTxYear.forEach((t) => {
+        const m = Number(String(t.tx_date || "").slice(5, 7)) || 1;
+        byMonthTx.set(m, (byMonthTx.get(m) || 0) + Number(t.credit || 0));
+      });
+      const inferredFromTx = byMonthTx.size ? (Array.from(byMonthTx.values()).reduce((a, b) => a + b, 0) / byMonthTx.size) : 0;
       const inferredFee = paysYear.length
         ? Math.max(...paysYear.map((p) => Number(p.amount_due || p.amount_paid || 0)))
-        : 0;
-      const monthlyFeeVal = Number(uy?.monthly_fee || 0) > 0 ? Number(uy.monthly_fee) : inferredFee;
+        : inferredFromTx;
+      const monthlyFeeVal = Number(uy?.monthly_fee || 0) > 0 ? Number(uy.monthly_fee) : Number(inferredFee.toFixed(2));
       const openingCxcVal = Number(uy?.opening_receivable || uy?.monthly_fee_due || 0);
-      const totalPaidYear = paysYear.reduce((a, p) => a + Number(p.amount_paid || 0), 0);
       return {
         ...u,
         monthly_fee: monthlyFeeVal,
@@ -1160,8 +1214,19 @@ function renderClientModule() {
         else unpaidMonths.push(MONTHS[m - 1].slice(0, 3));
       }
 
-      const due = pay ? Number(pay.amount_due) : Number(uy?.monthly_fee || 0);
-      const paid = pay ? Number(pay.amount_paid) : txPaidMonth;
+      const txMonthTotals = [];
+      for (let m = 1; m <= 12; m++) {
+        const sumM = yearTxCredits
+          .filter((t) => Number(String(t.tx_date || "").slice(5, 7)) === m)
+          .reduce((a, t) => a + Number(t.credit || 0), 0);
+        if (sumM > 0) txMonthTotals.push(sumM);
+      }
+      const avgUnitFeeFromTx = state.units.length && txMonthTotals.length
+        ? (txMonthTotals.reduce((a, b) => a + b, 0) / txMonthTotals.length) / state.units.length
+        : 0;
+      const fallbackUnitDue = Number(uy?.monthly_fee || 0) > 0 ? Number(uy.monthly_fee) : Number(avgUnitFeeFromTx.toFixed(2));
+      const due = pay && Number(pay.amount_due || 0) > 0 ? Number(pay.amount_due) : fallbackUnitDue;
+      const paid = pay && Number(pay.amount_paid || 0) > 0 ? Number(pay.amount_paid) : txPaidMonth;
       const balance_due = Math.max(0, due - paid);
       const docRef = pay?.reference_number || txDocs.join(", ") || "";
 
@@ -1198,12 +1263,13 @@ function renderClientModule() {
       const paidM = payRowsM.length
         ? payRowsM.reduce((a, p) => a + Number(p.amount_paid || 0), 0)
         : txCreditsM;
-      const dueM = payRowsM.length
+      const sumDueUnits = state.units.reduce((a, u) => {
+        const uy = state.unitYears.find((x) => x.unit_id === u.id && Number(x.fiscal_year) === year);
+        return a + Number(uy?.monthly_fee || 0);
+      }, 0);
+      const dueM = payRowsM.length && payRowsM.some((p) => Number(p.amount_due || 0) > 0)
         ? payRowsM.reduce((a, p) => a + Number(p.amount_due || 0), 0)
-        : state.units.reduce((a, u) => {
-            const uy = state.unitYears.find((x) => x.unit_id === u.id && Number(x.fiscal_year) === year);
-            return a + Number(uy?.monthly_fee || 0);
-          }, 0);
+        : (sumDueUnits > 0 ? sumDueUnits : txCreditsM);
       const pendingM = Math.max(0, dueM - paidM);
       return { mNum, mLabel, dueM, paidM, pendingM };
     });
@@ -1366,7 +1432,12 @@ function renderClientModule() {
     });
 
     container.innerHTML = `
-      <div class="page-header"><h2>Ingresos y Gastos · ${year}</h2></div>
+      <div class="page-header">
+        <h2>Ingresos y Gastos · ${year}</h2>
+        <span class="exec-chip ${isGeneralAccountant() ? "exec-chip-ok" : "exec-chip-warn"}">
+          ${isGeneralAccountant() ? "🛡️ Rol: Contador General (Aprobación habilitada)" : "🔒 Seguridad Contable: Asientos bloqueados (requiere Contador General)"}
+        </span>
+      </div>
       <div class="panel-box">
         <form id="txForm" class="form-grid">
           <label>Fecha <input type="date" id="txDate" required value="${year}-01-15" /></label>
@@ -1422,12 +1493,23 @@ function renderClientModule() {
           <button type="button" class="btn btn-primary btn-sm" id="txSearchBtn">Buscar</button>
         </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Fecha</th><th>Categoría</th><th>Rubro</th><th>Concepto / Detalle</th><th>Nro. Doc</th><th class="num">Débito</th><th class="num">Crédito</th><th>Acción</th></tr></thead>
+          <thead><tr><th>Fecha</th><th>Categoría</th><th>Rubro</th><th>Concepto / Detalle</th><th>Nro. Doc</th><th class="num">Débito</th><th class="num">Crédito</th><th>Control / Seguridad</th></tr></thead>
           <tbody>
             ${filteredTx.map((t) => {
               const docVal = (t.doc_number || "").trim();
               const detailTxt = t.detail || "";
               const detailWithDoc = docVal && !detailTxt.includes(docVal) ? `${detailTxt} · Doc: ${docVal}`.trim() : detailTxt;
+              const approvals = getTxApprovals();
+              const appr = approvals[t.id] || { status: "PENDIENTE" };
+              const isApproved = appr.status === "APROBADO";
+              const canMutate = isGeneralAccountant() && isApproved;
+              const ctrlHtml = isGeneralAccountant()
+                ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                    <span class="exec-chip ${isApproved ? "exec-chip-ok" : "exec-chip-warn"}">${isApproved ? "✓ Aprobado" : "Pendiente"}</span>
+                    <button type="button" class="btn btn-primary btn-sm" data-approve-tx="${t.id}">${isApproved ? "Bloquear" : "Aprobar"}</button>
+                    <button type="button" class="btn btn-dark btn-sm" data-del-tx="${t.id}" ${canMutate ? "" : "disabled title=\"Requiere aprobación del Contador General\""}>Eliminar</button>
+                  </div>`
+                : `<span class="exec-chip exec-chip-warn">🔒 Bloqueado</span>`;
               return `<tr>
                 <td>${t.tx_date}</td>
                 <td>${t.category}</td>
@@ -1436,7 +1518,7 @@ function renderClientModule() {
                 <td><strong>${docVal || "-"}</strong></td>
                 <td class="num">${fmtMoney(t.debit)}</td>
                 <td class="num">${fmtMoney(t.credit)}</td>
-                <td><button type="button" class="btn btn-dark btn-sm" data-del-tx="${t.id}">Eliminar</button></td>
+                <td>${ctrlHtml}</td>
               </tr>`;
             }).join("") || `<tr><td colspan="8">Sin movimientos registrados para el filtro seleccionado.</td></tr>`}
           </tbody>
@@ -1503,10 +1585,36 @@ function renderClientModule() {
       renderClientModule();
     });
 
+    container.querySelectorAll("[data-approve-tx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!isGeneralAccountant()) {
+          alert("Solo el Contador General puede aprobar o desbloquear asientos contables.");
+          return;
+        }
+        const txId = btn.dataset.approveTx;
+        const approvals = getTxApprovals();
+        const current = approvals[txId]?.status === "APROBADO";
+        const nextStatus = current ? "PENDIENTE" : "APROBADO";
+        setTxApprovalStatus(txId, nextStatus, "Cambio de estado por Contador General");
+        addAuditEntry(nextStatus === "APROBADO" ? "APROBAR_ASIENTO" : "BLOQUEAR_ASIENTO", "condo_transactions", `Asiento ${txId} -> ${nextStatus}`);
+        renderClientModule();
+      });
+    });
     container.querySelectorAll("[data-del-tx]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const { error } = await sb.from("condo_transactions").delete().eq("id", btn.dataset.delTx).eq("workspace_id", state.activeWorkspaceId);
+        if (!isGeneralAccountant()) {
+          alert("Seguridad contable: los ingresos y gastos no pueden modificarse ni eliminarse sin autorización del Contador General.");
+          return;
+        }
+        const txId = btn.dataset.delTx;
+        const approvals = getTxApprovals();
+        if (approvals[txId]?.status !== "APROBADO") {
+          alert("Debes aprobar primero este asiento como Contador General antes de eliminarlo.");
+          return;
+        }
+        const { error } = await sb.from("condo_transactions").delete().eq("id", txId).eq("workspace_id", state.activeWorkspaceId);
         if (error) { alert(error.message); return; }
+        addAuditEntry("ELIMINAR_ASIENTO_APROBADO", "condo_transactions", `Eliminado asiento aprobado ${txId}`);
         await loadWorkspaceData();
         renderClientModule();
       });
