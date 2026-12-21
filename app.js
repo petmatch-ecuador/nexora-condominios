@@ -175,14 +175,61 @@ function initLandingAndAuthEvents() {
 
   document.getElementById("loginForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const { data, error } = await sb.auth.signInWithPassword({
-      email: document.getElementById("loginEmail").value.trim(),
-      password: document.getElementById("loginPassword").value
-    });
-    if (error) { showAuthMessage(`Error: ${error.message}`); return; }
-    state.user = data.user;
-    recordUserActivity();
-    await bootstrapSession();
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+    const email = document.getElementById("loginEmail").value.trim();
+    const password = document.getElementById("loginPassword").value;
+
+    if (submitBtn) submitBtn.disabled = true;
+    showAuthMessage("Validando credenciales...");
+
+    try {
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) {
+        showAuthMessage(`Error: ${error.message}`);
+        return;
+      }
+      state.user = data.user;
+      recordUserActivity();
+      await bootstrapSession();
+    } catch (err) {
+      showAuthMessage(`No se pudo conectar con Supabase: ${err?.message || err}`);
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  document.getElementById("demoForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+    const condoName = document.getElementById("demoCondoName").value.trim();
+    const email = document.getElementById("demoEmail").value.trim();
+    const password = document.getElementById("demoPassword").value;
+
+    if (submitBtn) submitBtn.disabled = true;
+    showAuthMessage("Creando cuenta demo...");
+
+    try {
+      const { data, error } = await sb.auth.signUp({
+        email,
+        password,
+        options: { data: { condo_name: condoName } }
+      });
+      if (error) {
+        showAuthMessage(`Error: ${error.message}`);
+        return;
+      }
+      if (data?.session?.user) {
+        state.user = data.session.user;
+        recordUserActivity();
+        await bootstrapSession();
+      } else {
+        showAuthMessage("Cuenta demo creada. Revisa tu correo para confirmarla o intenta iniciar sesión.");
+      }
+    } catch (err) {
+      showAuthMessage(`No se pudo crear la demo: ${err?.message || err}`);
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
 
   document.getElementById("logoutBtn")?.addEventListener("click", async () => {
