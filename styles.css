@@ -309,3 +309,29 @@ th { background: #f8fafc; color: #334155; font-weight: 700; }
   .workspace { padding: 0; }
   .panel-box { border: none; box-shadow: none; padding: 8px 0; }
 }
+
+/* INTERACTIVE PROMO DOTS & BANNER */
+.preview-dots { display: flex; gap: 7px; align-items: center; }
+.preview-dot {
+  width: 11px; height: 11px; border-radius: 50%; border: none; padding: 0;
+  background: rgba(255,255,255,0.28); cursor: pointer;
+  transition: transform 0.2s ease, background 0.2s ease, width 0.2s ease;
+}
+.preview-dot:nth-child(1) { background: rgba(239,68,68,0.65); }
+.preview-dot:nth-child(2) { background: rgba(245,158,11,0.65); }
+.preview-dot:nth-child(3) { background: rgba(16,185,129,0.65); }
+.preview-dot.active { transform: scale(1.2); box-shadow: 0 0 0 3px rgba(255,255,255,0.18); }
+.preview-dot:nth-child(1).active { background: #ef4444; }
+.preview-dot:nth-child(2).active { background: #f59e0b; }
+.preview-dot:nth-child(3).active { background: #10b981; }
+.promo-banner-strip {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 9px 16px;
+  background: linear-gradient(90deg, rgba(16,185,129,0.18), rgba(37,99,235,0.22));
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+  font-size: 12px; color: #e2e8f0;
+}
+.promo-badge {
+  background: #10b981; color: #052e16; font-weight: 800; font-size: 10px;
+  padding: 2px 7px; border-radius: 99px; letter-spacing: 0.04em;
+}

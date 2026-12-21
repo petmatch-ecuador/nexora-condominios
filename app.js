@@ -194,6 +194,10 @@ function switchAuthTab(tab) {
 function openAuthModal(tab = "login", message = "") {
   if (state.user) return;
   switchAuthTab(tab);
+  const le = document.getElementById("loginEmail");
+  const lp = document.getElementById("loginPassword");
+  if (le) le.value = "";
+  if (lp) lp.value = "";
   const msgBox = document.getElementById("authMessage");
   if (message) showAuthMessage(message);
   else msgBox?.classList.add("hidden");
@@ -270,8 +274,16 @@ function initLandingAndAuthEvents() {
   document.getElementById("openDemoHeroBtn")?.addEventListener("click", openDemo);
   document.getElementById("closeAuthModalBtn")?.addEventListener("click", closeAuthModal);
 
-  document.getElementById("authModal")?.addEventListener("click", (e) => {
-    if (e.target.id === "authModal") closeAuthModal();
+  let modalBackdropMouseDown = false;
+  const authModalEl = document.getElementById("authModal");
+  authModalEl?.addEventListener("mousedown", (e) => {
+    modalBackdropMouseDown = (e.target && e.target.id === "authModal");
+  });
+  authModalEl?.addEventListener("click", (e) => {
+    if (modalBackdropMouseDown && e.target && e.target.id === "authModal") {
+      closeAuthModal();
+    }
+    modalBackdropMouseDown = false;
   });
 
   document.querySelectorAll("[data-auth-tab]").forEach((btn) =>
@@ -369,6 +381,18 @@ function initLandingAndAuthEvents() {
     state.transactions = [];
     state.payables = [];
     state.closures = [];
+    const le = document.getElementById("loginEmail");
+    const lp = document.getElementById("loginPassword");
+    const de = document.getElementById("demoEmail");
+    const dp = document.getElementById("demoPassword");
+    const dc = document.getElementById("demoCondoName");
+    if (le) le.value = "";
+    if (lp) lp.value = "";
+    if (de) de.value = "";
+    if (dp) dp.value = "";
+    if (dc) dc.value = "";
+    const msg = document.getElementById("authMessage");
+    if (msg) { msg.textContent = ""; msg.classList.add("hidden"); }
     showLandingView();
   });
 }
@@ -557,7 +581,7 @@ async function bootstrapSession() {
         <p>Crea tu espacio de trabajo para comenzar a registrar cajas, alícuotas y balances.</p>
         <div class="form-grid" style="max-width:480px;margin-top:12px;">
           <label>Nombre del Condominio
-            <input type="text" id="quickCondoName" placeholder="Ej. Edificio Rocafuerte" />
+            <input type="text" id="quickCondoName" placeholder="Ej. Conjunto Residencial Ejemplo" />
           </label>
           <button type="button" id="quickCreateCondoBtn" class="btn btn-success">Crear Condominio</button>
         </div>

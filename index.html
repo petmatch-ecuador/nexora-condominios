@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nexora Condominios · Software Contable Ejecutivo en la Nube</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2220%22 fill=%22%230b1628%22/><text x=%2250%22 y=%2265%22 font-size=%2250%22 text-anchor=%22middle%22 fill=%22%2310b981%22 font-family=%22Arial%22 font-weight=%22bold%22>NC</text></svg>" />
-  <link rel="stylesheet" href="styles.css?v=20261231" />
+  <link rel="stylesheet" href="styles.css?v=20261232" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -65,8 +65,16 @@
           <!-- SIMULADOR INTERACTIVO DE DASHBOARD -->
           <div id="preview" class="hero-preview-card">
             <div class="preview-topbar">
-              <div class="preview-dots"><span></span><span></span><span></span></div>
-              <div class="preview-title">Edificio Rocafuerte · Vista Ejecutiva 2026</div>
+              <div class="preview-dots" role="tablist" aria-label="Banners publicitarios">
+                <button type="button" class="preview-dot active" data-slide="0" title="Banner 1: Control Total" aria-label="Ver banner 1"></button>
+                <button type="button" class="preview-dot" data-slide="1" title="Banner 2: Cero Morosidad" aria-label="Ver banner 2"></button>
+                <button type="button" class="preview-dot" data-slide="2" title="Banner 3: Cierre y Auditoría" aria-label="Ver banner 3"></button>
+              </div>
+              <div id="previewTitle" class="preview-title">Conjunto Residencial Ejemplo · Vista Ejecutiva 2026</div>
+            </div>
+            <div id="promoBannerStrip" class="promo-banner-strip">
+              <span class="promo-badge">★ OFERTA</span>
+              <span id="promoBannerText">Ahorra hasta 15 horas/mes automatizando alícuotas y conciliación. <strong>¡Pruébalo gratis 3 días!</strong></span>
             </div>
             <div class="preview-tabs">
               <button type="button" class="preview-tab active" data-preview="resumen">Resumen KPIs</button>
@@ -262,23 +270,23 @@
 
       <div id="loginForm" class="auth-form">
         <label>Correo electrónico
-          <input type="email" id="loginEmail" required autocomplete="username" placeholder="usuario@correo.com" onkeydown="if(event.key==='Enter'){event.preventDefault();window.nexoraDirectLogin();}" />
+          <input type="email" id="loginEmail" required autocomplete="off" placeholder="usuario@correo.com" onkeydown="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();event.stopPropagation();window.nexoraDirectLogin();}" />
         </label>
         <label>Contraseña
-          <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="••••••••" onkeydown="if(event.key==='Enter'){event.preventDefault();window.nexoraDirectLogin();}" />
+          <input type="password" id="loginPassword" required autocomplete="new-password" placeholder="••••••••" onkeydown="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();event.stopPropagation();window.nexoraDirectLogin();}" />
         </label>
         <button type="button" id="loginSubmitBtn" class="btn btn-primary full-width" onclick="window.nexoraDirectLogin()">Ingresar</button>
       </div>
 
       <div id="demoForm" class="auth-form hidden">
         <label>Nombre del Condominio / Edificio
-          <input type="text" id="demoCondoName" required placeholder="Ej. Edificio Rocafuerte" />
+          <input type="text" id="demoCondoName" required placeholder="Ej. Conjunto Residencial Ejemplo" />
         </label>
         <label>Correo electrónico
           <input type="email" id="demoEmail" required placeholder="admin@condominio.com" />
         </label>
         <label>Contraseña
-          <input type="password" id="demoPassword" required minlength="6" placeholder="Mínimo 6 caracteres" />
+          <input type="password" id="demoPassword" required minlength="6" autocomplete="new-password" placeholder="Mínimo 6 caracteres" onkeydown="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();event.stopPropagation();if(window.handleNexoraDemo){window.handleNexoraDemo();}}" />
         </label>
         <button type="button" id="demoSubmitBtn" class="btn btn-success full-width" onclick="if(window.handleNexoraDemo){window.handleNexoraDemo();}else{alert('Cargando sistema, intenta en 2 segundos.');}">Crear Demo de 3 Días</button>
       </div>
@@ -391,6 +399,47 @@
         });
       });
 
+      // Carrusel publicitario interactivo en los 3 puntos
+      const promoSlides = [
+        {
+          tab: "resumen",
+          title: "Conjunto Residencial Ejemplo · Vista Ejecutiva 2026",
+          text: 'Ahorra hasta 15 horas/mes automatizando alícuotas y balances. <strong>¡Pruébalo gratis 3 días!</strong>'
+        },
+        {
+          tab: "alicuotas",
+          title: "Control de Alícuotas · Alertas de Morosidad",
+          text: 'Detecta cuotas pendientes en segundos y envía recordatorios por correo. <strong>Activa tu plan desde $31/mes.</strong>'
+        },
+        {
+          tab: "bancos",
+          title: "Cuadre Bancario · Listo para Asamblea",
+          text: 'Concilia libros y extracto bancario al centavo con reportes en PDF. <strong>Aislamiento total en la nube.</strong>'
+        }
+      ];
+      let currentSlide = 0;
+      const dots = document.querySelectorAll(".preview-dot");
+      const showSlide = (idx) => {
+        currentSlide = (idx + promoSlides.length) % promoSlides.length;
+        const s = promoSlides[currentSlide];
+        dots.forEach((d, i) => d.classList.toggle("active", i === currentSlide));
+        const titleEl = document.getElementById("previewTitle");
+        if (titleEl) titleEl.textContent = s.title;
+        const txtEl = document.getElementById("promoBannerText");
+        if (txtEl) txtEl.innerHTML = s.text;
+        const targetTab = document.querySelector(`.preview-tab[data-preview="${s.tab}"]`);
+        if (targetTab) {
+          document.querySelectorAll(".preview-tab").forEach((t) => t.classList.remove("active"));
+          targetTab.classList.add("active");
+          const body = document.getElementById("previewBody");
+          if (body) body.innerHTML = previewViews[s.tab] || previewViews.resumen;
+        }
+      };
+      dots.forEach((dot) => {
+        dot.addEventListener("click", () => showSlide(Number(dot.dataset.slide || 0)));
+      });
+      setInterval(() => showSlide(currentSlide + 1), 6000);
+
       // Toggle de facturación Mensual / Anual
       document.querySelectorAll(".toggle-btn").forEach((tb) => {
         tb.addEventListener("click", () => {
@@ -477,6 +526,6 @@
     };
     window.handleNexoraLogin = window.nexoraDirectLogin;
   </script>
-  <script src="app.js?v=20261231"></script>
+  <script src="app.js?v=20261232"></script>
 </body>
 </html>
