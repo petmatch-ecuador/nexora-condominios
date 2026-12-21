@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nexora Condominios · Sistema Contable</title>
-  <link rel="stylesheet" href="styles.css?v=20261226" />
+  <link rel="stylesheet" href="styles.css?v=20261227" />
   <!-- Supabase JS v2 -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <!-- SheetJS (lectura directa de .xlsx/.xls/.csv en el navegador) -->
@@ -184,17 +184,17 @@
 
       <div id="authMessage" class="status-msg hidden"></div>
 
-      <form id="loginForm" class="auth-form" action="javascript:void(0);" onsubmit="return window.handleNexoraLogin(event);">
+      <div id="loginForm" class="auth-form">
         <label>Correo electrónico
-          <input type="email" id="loginEmail" required autocomplete="username" placeholder="usuario@correo.com" />
+          <input type="email" id="loginEmail" required autocomplete="username" placeholder="usuario@correo.com" onkeydown="if(event.key==='Enter'){event.preventDefault();window.nexoraDirectLogin();}" />
         </label>
         <label>Contraseña
-          <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="••••••••" />
+          <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="••••••••" onkeydown="if(event.key==='Enter'){event.preventDefault();window.nexoraDirectLogin();}" />
         </label>
-        <button type="button" id="loginSubmitBtn" class="btn btn-primary full-width" onclick="if(window.handleNexoraLogin){window.handleNexoraLogin(event);}return false;">Ingresar</button>
-      </form>
+        <button type="button" id="loginSubmitBtn" class="btn btn-primary full-width" onclick="window.nexoraDirectLogin()">Ingresar</button>
+      </div>
 
-      <form id="demoForm" class="auth-form hidden" action="javascript:void(0);" onsubmit="return window.handleNexoraDemo(event);">
+      <div id="demoForm" class="auth-form hidden">
         <label>Nombre del Condominio / Edificio
           <input type="text" id="demoCondoName" required placeholder="Ej. Edificio Rocafuerte" />
         </label>
@@ -204,8 +204,8 @@
         <label>Contraseña
           <input type="password" id="demoPassword" required minlength="6" placeholder="Mínimo 6 caracteres" />
         </label>
-        <button type="submit" class="btn btn-success full-width">Crear Demo de 3 Días</button>
-      </form>
+        <button type="button" id="demoSubmitBtn" class="btn btn-success full-width" onclick="if(window.handleNexoraDemo){window.handleNexoraDemo();}else{alert('Cargando sistema, intenta en 2 segundos.');}">Crear Demo de 3 Días</button>
+      </div>
     </div>
   </div>
 
@@ -291,6 +291,79 @@
       if (m) m.classList.add("hidden");
     };
   </script>
-  <script src="app-v2.js?v=20261226"></script>
+    <script>
+    window.nexoraDirectLogin = async function () {
+      var msg = document.getElementById("authMessage");
+      var show = function (txt, isErr) {
+        if (!msg) { alert(txt); return; }
+        msg.textContent = txt;
+        msg.classList.remove("hidden");
+        msg.style.display = "block";
+        msg.style.background = isErr ? "#fee2e2" : "#dbeafe";
+        msg.style.color = isErr ? "#991b1b" : "#1e3a8a";
+        msg.style.border = isErr ? "1px solid #f87171" : "1px solid #93c5fd";
+        msg.style.padding = "10px 12px";
+        msg.style.borderRadius = "8px";
+        msg.style.marginBottom = "10px";
+      };
+      var email = (document.getElementById("loginEmail")?.value || "").trim();
+      var password = document.getElementById("loginPassword")?.value || "";
+      if (!email || !password) {
+        show("Ingresa tu correo electrónico y contraseña.", true);
+        return false;
+      }
+      var btn = document.getElementById("loginSubmitBtn");
+      if (btn) { btn.disabled = true; btn.textContent = "Ingresando..."; }
+      show("Validando credenciales en Supabase...", false);
+      try {
+        var client = window.sb;
+        if (!client || !client.auth) {
+          if (!window.supabase || !window.supabase.createClient) {
+            show("Error: no cargó el SDK de Supabase. Revisa tu conexión a internet.", true);
+            return false;
+          }
+          client = window.supabase.createClient(
+            "https://xnujorpjfmzzclirirtg.supabase.co",
+            "sb_publishable_62Q8bmjIM0c94VXJlOUXjg_7VVdOBXL",
+            { auth: { persistSession: true, autoRefreshToken: true, storage: window.localStorage } }
+          );
+          window.sb = client;
+        }
+        var res = await client.auth.signInWithPassword({ email: email, password: password });
+        if (res.error) {
+          var m = res.error.message || "Error de autenticación.";
+          if (m.toLowerCase().includes("invalid login")) {
+            m = "Correo o contraseña incorrectos en Supabase.";
+          }
+          show("Error: " + m, true);
+          return false;
+        }
+        if (!res.data || !res.data.user) {
+          show("Error: Supabase no devolvió el usuario.", true);
+          return false;
+        }
+        if (typeof window.handleNexoraPostLogin === "function") {
+          await window.handleNexoraPostLogin(res.data.user);
+        } else if (typeof state !== "undefined" && typeof bootstrapSession === "function") {
+          state.user = res.data.user;
+          if (typeof recordUserActivity === "function") recordUserActivity();
+          await bootstrapSession();
+        } else {
+          document.getElementById("authModal")?.classList.add("hidden");
+          document.getElementById("landingPage")?.classList.add("hidden");
+          document.getElementById("appShell")?.classList.remove("hidden");
+          var lbl = document.getElementById("userEmailLabel");
+          if (lbl) lbl.textContent = res.data.user.email || email;
+        }
+      } catch (err) {
+        show("Error inesperado: " + (err && err.message ? err.message : String(err)), true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Ingresar"; }
+      }
+      return false;
+    };
+    window.handleNexoraLogin = window.nexoraDirectLogin;
+  </script>
+  <script src="app-v2.js?v=20261227"></script>
 </body>
 </html>

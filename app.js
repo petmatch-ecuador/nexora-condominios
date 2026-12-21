@@ -1621,3 +1621,10 @@ window.handleNexoraDemo = async function (e) {
   }
   return false;
 };
+
+
+window.handleNexoraPostLogin = async function (user) {
+  state.user = user;
+  if (typeof recordUserActivity === "function") recordUserActivity();
+  await bootstrapSession();
+};
