@@ -722,6 +722,60 @@ function parseCSVRows(text) {
   });
 }
 
+const MONTH_ALIASES = {
+  "ENERO": 1, "ENE": 1, "JAN": 1, "M1": 1, "01": 1, "1": 1,
+  "FEBRERO": 2, "FEB": 2, "M2": 2, "02": 2, "2": 2,
+  "MARZO": 3, "MAR": 3, "M3": 3, "03": 3, "3": 3,
+  "ABRIL": 4, "ABR": 4, "APR": 4, "M4": 4, "04": 4, "4": 4,
+  "MAYO": 5, "MAY": 5, "M5": 5, "05": 5, "5": 5,
+  "JUNIO": 6, "JUN": 6, "M6": 6, "06": 6, "6": 6,
+  "JULIO": 7, "JUL": 7, "M7": 7, "07": 7, "7": 7,
+  "AGOSTO": 8, "AGO": 8, "AUG": 8, "M8": 8, "08": 8, "8": 8,
+  "SEPTIEMBRE": 9, "SETIEMBRE": 9, "SEP": 9, "SET": 9, "M9": 9, "09": 9, "9": 9,
+  "OCTUBRE": 10, "OCT": 10, "M10": 10, "10": 10,
+  "NOVIEMBRE": 11, "NOV": 11, "M11": 11, "11": 11,
+  "DICIEMBRE": 12, "DIC": 12, "DEC": 12, "M12": 12, "12": 12
+};
+
+function parseAmountCell(raw, fallbackFee = 0) {
+  const s = String(raw ?? "").trim().toUpperCase();
+  if (!s) return 0;
+  if (["PAGADO", "SI", "SÍ", "OK", "X", "TRUE", "YES"].includes(s)) return Number(fallbackFee || 0);
+  const num = Number(s.replace(/[^0-9.-]/g, ""));
+  return Number.isFinite(num) ? num : 0;
+}
+
+function downloadAlicuotasMatrixTemplate(year) {
+  const header = [
+    "UNIDAD", "COPROPIETARIO", "CORREO", "CUOTA_MENSUAL", "MEDIO", "DOCUMENTO",
+    "ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO",
+    "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"
+  ].join(",");
+  const sample1 = [
+    "DEP-101", "Carlos Mendez", "carlos@ejemplo.com", "120.00", "transferencia", "TRF-001",
+    "120.00", "120.00", "120.00", "120.00", "120.00", "120.00",
+    "120.00", "120.00", "120.00", "120.00", "120.00", "120.00"
+  ].join(",");
+  const sample2 = [
+    "DEP-202", "Lucia Andrade", "lucia@ejemplo.com", "120.00", "deposito", "DEP-002",
+    "120.00", "120.00", "120.00", "0.00", "0.00", "0.00",
+    "0.00", "0.00", "0.00", "0.00", "0.00", "0.00"
+  ].join(",");
+  const csv = `${header}
+${sample1}
+${sample2}
+`;
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `plantilla_alicuotas_ene_dic_${year}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 function validateAndBuildImportPreview(csvText, type, targetYear) {
   const rows = parseCSVRows(csvText);
   const valid = [];
@@ -770,6 +824,57 @@ function validateAndBuildImportPreview(csvText, type, targetYear) {
         fuel_fee_due: Number(String(r["CUOTA EXTRA COMBUSTIBLE"] || "0").replace(/[^0-9.-]/g, "")) || 0,
         monthly_fee_due: Number(String(r["EXPENSA MENSUAL"] || r["SALDO INICIAL"] || "0").replace(/[^0-9.-]/g, "")) || 0,
         late_fee_due: Number(String(r["MULTAS"] || "0").replace(/[^0-9.-]/g, "")) || 0
+      });
+    } else if (type === "alicuotas_matrix") {
+      const unitCode = (r["UNIDAD"] || r["CONDOMINOS"] || r["CODIGO"] || "").trim();
+      const ownerName = (r["COPROPIETARIO"] || r["PROPIETARIO"] || unitCode).trim();
+      const ownerEmail = (r["CORREO"] || r["EMAIL"] || "").trim();
+      const method = (r["MEDIO"] || r["METODO"] || "transferencia").trim().toLowerCase() || "transferencia";
+      const docBase = (r["DOCUMENTO"] || r["NRO DOC"] || r["NRO DOCUM"] || r["REFERENCIA"] || "").trim();
+      if (!unitCode) { errors.push(`Línea ${r._line}: falta UNIDAD.`); return; }
+
+      const baseFee = parseAmountCell(r["CUOTA_MENSUAL"] || r["CUOTA MENSUAL"] || r["CUOTA"] || "0", 0);
+      const monthsData = [];
+      let rowPaidSum = 0;
+      let rowDueSum = 0;
+
+      Object.keys(r).forEach((colKey) => {
+        const cleanCol = colKey.trim().toUpperCase();
+        const mNum = MONTH_ALIASES[cleanCol];
+        if (!mNum) return;
+        const rawVal = r[colKey];
+        if (String(rawVal ?? "").trim() === "") return;
+        const paidAmt = parseAmountCell(rawVal, baseFee);
+        const dueAmt = baseFee > 0 ? baseFee : paidAmt;
+        const docMonth = (r[`DOC ${cleanCol}`] || r[`DOC_${cleanCol}`] || docBase || `${cleanCol.slice(0,3)}-${unitCode}`).trim();
+        monthsData.push({
+          month_num: mNum,
+          month_label: MONTHS[mNum - 1],
+          amount_due: dueAmt,
+          amount_paid: paidAmt,
+          payment_method: method,
+          reference_number: docMonth
+        });
+        rowPaidSum += paidAmt;
+        rowDueSum += dueAmt;
+      });
+
+      if (!monthsData.length) {
+        errors.push(`Línea ${r._line} (${unitCode}): no se encontraron columnas de meses (ENERO..DICIEMBRE).`);
+        return;
+      }
+
+      monthsData.sort((a, b) => a.month_num - b.month_num);
+      totalCredit += rowPaidSum;
+      valid.push({
+        workspace_id: state.activeWorkspaceId,
+        unit_code: unitCode,
+        owner_name: ownerName,
+        owner_email: ownerEmail,
+        fiscal_year: Number(r["AÑO"] || r["ANO"] || targetYear),
+        monthly_fee: baseFee || (rowDueSum / monthsData.length),
+        months: monthsData,
+        paid_sum: rowPaidSum
       });
     }
   });
@@ -1493,7 +1598,8 @@ function renderClientModule() {
       <div class="panel-box">
         <div class="form-grid">
           <label>Matriz <select id="importTypeSelect">
-            <option value="transactions" ${state.importType === "transactions" ? "selected" : ""}>Ingresos / Gastos / Pago Alícuotas</option>
+            <option value="alicuotas_matrix" ${state.importType === "alicuotas_matrix" ? "selected" : ""}>Alícuotas Mensuales (Enero a Diciembre)</option>
+            <option value="transactions" ${state.importType === "transactions" ? "selected" : ""}>Ingresos / Gastos / Movimientos</option>
             <option value="units" ${state.importType === "units" ? "selected" : ""}>Unidades, Correos y Cartera (CxC)</option>
           </select></label>
           <label>Año <select id="importYearSelect">${FISCAL_YEARS.map((y) => `<option value="${y}" ${Number(state.importYear)===y?"selected":""}>${y}</option>`).join("")}</select></label>
@@ -1501,7 +1607,10 @@ function renderClientModule() {
             <input type="file" id="importFileInput" accept=".csv,.txt,.xlsx,.xls" />
             <span id="importFileBadge" class="file-badge">${state.importFileName ? `Archivo: ${state.importFileName}` : "Sin archivo cargado"}</span>
           </label>
-          <button type="button" class="btn btn-primary" id="validateImportBtn">Validar</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" id="validateImportBtn">Validar</button>
+            <button type="button" class="btn btn-dark" id="downloadMatrixTemplateBtn">⬇ Plantilla Ene-Dic</button>
+          </div>
         </div>
         <textarea id="importCsvText" rows="6" style="width:100%;margin-top:12px;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-family:monospace;"></textarea>
         ${state.importLastSavedSummary ? `<div class="status-msg" style="margin-top:10px;">${state.importLastSavedSummary}</div>` : ""}
@@ -1512,6 +1621,22 @@ function renderClientModule() {
         <div class="kpi-card"><div class="kpi-label">Débitos</div><div class="kpi-value">${fmtMoney(prev.totalDebit)}</div></div>
         <div class="kpi-card"><div class="kpi-label">Créditos</div><div class="kpi-value">${fmtMoney(prev.totalCredit)}</div></div>
       </div>
+      ${prev.errors.length ? `<div class="status-msg status-err" style="margin-bottom:12px;"><strong>Errores detectados:</strong><br>${prev.errors.slice(0, 12).join("<br>")}</div>` : ""}
+      ${prev.valid.length && state.importType === "alicuotas_matrix" ? `
+      <div class="panel-box">
+        <h3>Vista previa por Unidad (Enero a Diciembre)</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Unidad</th><th>Copropietario</th><th>Meses detectados</th><th class="num">Total Pagado Año</th></tr></thead>
+          <tbody>
+            ${prev.valid.slice(0, 25).map((r) => `<tr>
+              <td><strong>${r.unit_code}</strong></td>
+              <td>${r.owner_name}</td>
+              <td>${r.months.map((m) => `${m.month_label.slice(0,3)}: ${fmtMoney(m.amount_paid)}`).join(" · ")}</td>
+              <td class="num"><strong>${fmtMoney(r.paid_sum)}</strong></td>
+            </tr>`).join("")}
+          </tbody>
+        </table></div>
+      </div>` : ""}
       <button type="button" class="btn btn-success" id="commitImportBtn" ${prev.valid.length ? "" : "disabled"}>Guardar en Supabase</button>`;
 
     document.getElementById("importTypeSelect")?.addEventListener("change", (e) => {
@@ -1546,6 +1671,9 @@ function renderClientModule() {
       state.importPreview = validateAndBuildImportPreview(text, state.importType, state.importYear);
       renderClientModule();
     });
+    document.getElementById("downloadMatrixTemplateBtn")?.addEventListener("click", () => {
+      downloadAlicuotasMatrixTemplate(state.importYear || state.fiscalYear);
+    });
     document.getElementById("commitImportBtn")?.addEventListener("click", async () => {
       if (!state.importPreview.valid.length) return;
       const countSaved = state.importPreview.valid.length;
@@ -1554,6 +1682,65 @@ function renderClientModule() {
       if (state.importType === "transactions") {
         const { error } = await sb.from("condo_transactions").insert(state.importPreview.valid);
         if (error) { alert(error.message); return; }
+      } else if (state.importType === "alicuotas_matrix") {
+        let monthsSaved = 0;
+        const txToInsert = [];
+        for (const r of state.importPreview.valid) {
+          let unit = state.units.find((u) => u.unit_code.toUpperCase() === r.unit_code.toUpperCase());
+          if (!unit) {
+            const { data, error } = await sb.from("condo_units").insert({
+              workspace_id: state.activeWorkspaceId, unit_code: r.unit_code, owner_name: r.owner_name, owner_email: r.owner_email
+            }).select().single();
+            if (error) { alert(error.message); return; }
+            unit = data;
+          }
+          await sb.from("condo_unit_years").upsert({
+            workspace_id: state.activeWorkspaceId, unit_id: unit.id, fiscal_year: r.fiscal_year,
+            monthly_fee: r.monthly_fee, active: true
+          }, { onConflict: "workspace_id,unit_id,fiscal_year" });
+
+          for (const m of r.months) {
+            const { error: pErr } = await sb.from("condo_alicuota_payments").upsert({
+              workspace_id: state.activeWorkspaceId,
+              unit_id: unit.id,
+              fiscal_year: r.fiscal_year,
+              month_num: m.month_num,
+              amount_due: m.amount_due,
+              amount_paid: m.amount_paid,
+              payment_method: m.payment_method,
+              reference_number: m.reference_number,
+              paid_date: `${r.fiscal_year}-${String(m.month_num).padStart(2, "0")}-10`,
+              notes: `Importado matriz ${r.fiscal_year} (${m.month_label})`
+            }, { onConflict: "workspace_id,unit_id,fiscal_year,month_num" });
+            if (pErr) { alert(pErr.message); return; }
+            monthsSaved++;
+
+            if (Number(m.amount_paid) > 0) {
+              txToInsert.push({
+                workspace_id: state.activeWorkspaceId,
+                created_by: state.user.id,
+                tx_date: `${r.fiscal_year}-${String(m.month_num).padStart(2, "0")}-10`,
+                month_label: m.month_label,
+                fiscal_year: r.fiscal_year,
+                category: "INGRESOS",
+                concept: `ALICUOTA ${m.month_label} (${m.payment_method.toUpperCase()}) · DOC ${m.reference_number}`,
+                detail: `${r.unit_code}_${r.owner_name} DOC ${m.reference_number}`,
+                account_label: "Alicuotas Condominio",
+                rubric_group: "1. Ingresos Ordinarios",
+                rubric_sub: "1.1. Expensa Mensual",
+                payment_method: m.payment_method,
+                doc_number: m.reference_number,
+                debit: 0,
+                credit: Number(m.amount_paid)
+              });
+            }
+          }
+        }
+        if (txToInsert.length) {
+          const { error: txErr } = await sb.from("condo_transactions").insert(txToInsert);
+          if (txErr) { alert(txErr.message); return; }
+        }
+        addAuditEntry("IMPORTAR_MATRIZ_MESES", "condo_alicuota_payments", `${countSaved} unidades · ${monthsSaved} meses guardados`);
       } else {
         for (const r of state.importPreview.valid) {
           let unit = state.units.find((u) => u.unit_code.toUpperCase() === r.unit_code.toUpperCase());
