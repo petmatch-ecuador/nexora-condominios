@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nexora Condominios · Sistema Contable</title>
-  <link rel="stylesheet" href="styles.css?v=20261221" />
+  <link rel="stylesheet" href="styles.css?v=20261222" />
   <!-- Supabase JS v2 -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <!-- SheetJS (lectura directa de .xlsx/.xls/.csv en el navegador) -->
@@ -20,8 +20,8 @@
         <span class="brand-name">Nexora Condominios</span>
       </div>
       <div class="landing-actions">
-        <button type="button" id="openDemoHeaderBtn" class="btn btn-success">Solicitar Demo (3 días)</button>
-        <button type="button" id="openLoginBtn" class="btn btn-primary">Iniciar Sesión</button>
+        <button type="button" id="openDemoHeaderBtn" class="btn btn-success" onclick="window.openAuthModal && window.openAuthModal('demo')">Solicitar Demo (3 días)</button>
+        <button type="button" id="openLoginBtn" class="btn btn-primary" onclick="window.openAuthModal && window.openAuthModal('login')">Iniciar Sesión</button>
       </div>
     </header>
 
@@ -34,7 +34,7 @@
           consolidados con carga directa de tus matrices Excel (.xlsx / .csv).
         </p>
         <div class="hero-cta">
-          <button type="button" id="openDemoHeroBtn" class="btn btn-success btn-lg">Probar Demo Gratis</button>
+          <button type="button" id="openDemoHeroBtn" class="btn btn-success btn-lg" onclick="window.openAuthModal && window.openAuthModal('demo')">Probar Demo Gratis</button>
         </div>
       </div>
     </main>
@@ -45,7 +45,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3>Acceso a Nexora Condominios</h3>
-        <button type="button" id="closeAuthModalBtn" class="modal-close" aria-label="Cerrar">&times;</button>
+        <button type="button" id="closeAuthModalBtn" class="modal-close" onclick="window.closeAuthModal && window.closeAuthModal()" aria-label="Cerrar">&times;</button>
       </div>
 
       <div class="auth-tabs">
@@ -142,6 +142,26 @@
       }
     });
   </script>
-  <script src="app-v2.js?v=20261221"></script>
+    <script>
+    window.switchAuthTab = function (tab) {
+      document.querySelectorAll("[data-auth-tab]").forEach(function (b) {
+        b.classList.toggle("active", b.dataset.authTab === tab);
+      });
+      var lf = document.getElementById("loginForm");
+      var df = document.getElementById("demoForm");
+      if (lf) lf.classList.toggle("hidden", tab !== "login");
+      if (df) df.classList.toggle("hidden", tab !== "demo");
+    };
+    window.openAuthModal = function (tab) {
+      window.switchAuthTab(tab || "login");
+      var m = document.getElementById("authModal");
+      if (m) m.classList.remove("hidden");
+    };
+    window.closeAuthModal = function () {
+      var m = document.getElementById("authModal");
+      if (m) m.classList.add("hidden");
+    };
+  </script>
+  <script src="app-v2.js?v=20261222"></script>
 </body>
 </html>

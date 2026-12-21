@@ -11,9 +11,16 @@ const INACTIVITY_LIMIT_MS = 60 * 60 * 1000;
 const FISCAL_YEARS = [2021, 2022, 2023, 2024, 2025, 2026, 2027];
 const MONTHS = ["ENERO","FEBRERO","MARZO","ABRIL","MAYO","JUNIO","JULIO","AGOSTO","SEPTIEMBRE","OCTUBRE","NOVIEMBRE","DICIEMBRE"];
 
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-  auth: { persistSession: true, autoRefreshToken: true, storage: window.localStorage }
-});
+let sb = null;
+try {
+  if (window.supabase && typeof window.supabase.createClient === "function") {
+    sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true, storage: window.localStorage }
+    });
+  }
+} catch (err) {
+  console.warn("No se pudo inicializar Supabase:", err);
+}
 
 const state = {
   user: null,
@@ -1458,3 +1465,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     console.warn("Sesión inicial no disponible:", err);
   }
 });
+
+
+// Exposición global segura para botones de acceso
+window.openAuthModal = openAuthModal;
+window.closeAuthModal = closeAuthModal;
+window.switchAuthTab = switchAuthTab;
