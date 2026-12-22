@@ -358,3 +358,18 @@ th { background: #f8fafc; color: #334155; font-weight: 700; }
   border-left: 3px solid #2563eb; padding: 8px 12px; background: #fff;
   border-radius: 8px; border: 1px solid #e2e8f0; border-left-width: 3px;
 }
+
+
+/* BUTTON DANGER (GASTOS) */
+.btn-danger {
+  background: var(--danger);
+  color: #fff;
+  border: 1px solid transparent;
+}
+.btn-danger:hover {
+  background: #b91c1c;
+}
+.btn-danger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

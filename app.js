@@ -755,8 +755,8 @@ async function bootstrapSession() {
     return;
   }
   if (!wsList || wsList.length === 0) {
-    if (typeof ensureDemoWorkspace === "function") {
-      await ensureDemoWorkspace(state.user?.user_metadata?.condo_name || "Mi Condominio");
+    if (typeof provisionDemoWorkspaceIfNeeded === "function") {
+      await provisionDemoWorkspaceIfNeeded(state.user?.user_metadata?.condo_name || "Mi Condominio");
       const retry = await sb.from("condo_workspaces").select("*").order("created_at", { ascending: true });
       if (!retry.error) wsList = retry.data || [];
     }
@@ -3560,6 +3560,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (data?.session?.user) {
       state.user = data.session.user;
       recordUserActivity();
+      if (typeof provisionDemoWorkspaceIfNeeded === "function") {
+        await provisionDemoWorkspaceIfNeeded(condoName);
+      }
       await bootstrapSession();
     }
   } catch (err) {
@@ -3628,6 +3631,9 @@ window.handleNexoraDemo = async function (e) {
     if (data?.session?.user) {
       state.user = data.session.user;
       recordUserActivity();
+      if (typeof provisionDemoWorkspaceIfNeeded === "function") {
+        await provisionDemoWorkspaceIfNeeded(condoName);
+      }
       await bootstrapSession();
     } else {
       showAuthMessage("Cuenta demo creada. Revisa tu correo para confirmarla e inicia sesión.");
