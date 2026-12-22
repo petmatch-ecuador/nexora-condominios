@@ -26,6 +26,7 @@
       if (n.nodeType !== 3) return;
       TITULOS.forEach(([a, b]) => { if (a.test(n.nodeValue)) n.nodeValue = n.nodeValue.replace(a, b); });
     }));
+    aprobaciones(root);
     // barras animadas: tamaño relativo al mayor indicador
     const cards = [...root.querySelectorAll(".kpi-card")].filter((c) => !c.dataset.nx);
     const val = (c) => Math.abs(parseFloat((c.querySelector(".kpi-value")?.textContent || "").replace(/[^0-9.\-]/g, "")) || 0);
@@ -74,6 +75,32 @@
       });
       tit.after(bar);
     }
+  }
+
+  // Aprobación de licencias (solo panel de administrador; la base también lo exige por RLS)
+  function aprobaciones(root) {
+    const t = root.querySelector("table");
+    if (!state.isSuperAdmin || !t || !/License Management/i.test(root.textContent) || t.dataset.lic) return;
+    t.dataset.lic = 1; t.dataset.nx = 1;
+    t.rows[0].insertAdjacentHTML("beforeend", "<th>Aprobar compra</th>");
+    state.adminLicenses.forEach((l, i) => {
+      const c = t.rows[i + 1].insertCell();
+      c.innerHTML = `<select><option value="1">1 mes</option><option value="12">12 meses</option></select> <input type="number" min="0" step="0.01" placeholder="USD pagado" style="width:110px"> <button type="button">Aprobar</button>`;
+      const [sel, inp, btn] = c.children;
+      sel.onchange = inp.oninput = () => { btn.textContent = "Aprobar"; };
+      btn.onclick = async () => {
+        const monto = Number(inp.value);
+        if (!l.workspace_id) return alert("La lista no trae el identificador del condominio (workspace_id).");
+        if (!(monto > 0)) return alert("Escribe el valor pagado.");
+        const base = new Date(Math.max(Date.now(), l.status === "active" ? Date.parse(l.expires_at) || 0 : 0));
+        base.setMonth(base.getMonth() + Number(sel.value));
+        if (btn.textContent === "Aprobar") { btn.textContent = `Confirmar hasta ${base.toISOString().slice(0, 10)}`; return; }
+        btn.disabled = true;
+        const { data, error } = await sb.from("condo_licenses").update({ status: "active", expires_at: base.toISOString(), amount_usd: monto }).eq("workspace_id", l.workspace_id).select();
+        if (error || !data?.length) { btn.disabled = false; return alert("No se aprobó: " + (error?.message || "sin permiso o sin licencia registrada.")); }
+        await loadAdminLicenses(); renderAdminView();
+      };
+    });
   }
 
   function actividades() {
