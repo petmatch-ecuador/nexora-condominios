@@ -363,6 +363,25 @@ function ensureMyAccountNavItem() {
       state.activeModule = "auditLog";
       renderClientModule();
     });
+    const addModBtn = (modKey, label, beforeEl) => {
+      if (nav.querySelector(`[data-module="${modKey}"]`)) return;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "nav-item";
+      b.dataset.module = modKey;
+      b.textContent = label;
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#clientNav .nav-item").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        state.activeModule = modKey;
+        renderClientModule();
+      });
+      if (beforeEl) nav.insertBefore(b, beforeEl);
+      else nav.appendChild(b);
+    };
+    const cxpBtn = nav.querySelector('[data-module="payables"]');
+    addModBtn("income", "💵 Ingresos", cxpBtn);
+    addModBtn("expenses", "🧾 Gastos", cxpBtn);
     nav.appendChild(abtn);
   }
 }
@@ -1269,101 +1288,19 @@ function renderClientModule() {
     return;
   }
 
-  // 4. PAGO DE ALÍCUOTAS (CONSOLIDADO POR MES, MOROSIDAD Y NRO. DOCUMENTO)
+  // 4. PAGO DE ALÍCUOTAS (MISMA ESTRUCTURA CONSOLIDADA DE INGRESOS Y GASTOS + DESGLOSE + EXCEL)
   if (state.activeModule === "alicuotas") {
     const monthNum = Number(state.reportMonth || 1);
     const monthName = MONTHS[monthNum - 1] || "ENERO";
-
-    const normalizeUnitKey = (str = "") =>
-      String(str).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
 
     const yearTxCredits = state.transactions.filter(
       (t) => Number(t.fiscal_year) === year && Number(t.credit || 0) > 0
     );
 
-    const rows = state.units.map((u) => {
-      const uy = state.unitYears.find((x) => x.unit_id === u.id && Number(x.fiscal_year) === year);
-      const pay = state.alicuotaPayments.find(
-        (p) => p.unit_id === u.id && Number(p.fiscal_year) === year && Number(p.month_num) === monthNum
-      );
-
-      // Cruzar pagos importados en condo_transactions para el mes y unidad
-      const unitCodeClean = String(u.unit_code || "").trim().toUpperCase();
-      const ownerClean = String(u.owner_name || "").trim().toUpperCase();
-      const matchedTx = yearTxCredits.filter((t) => {
-        const txMonth = Number(String(t.tx_date || "").slice(5, 7));
-        if (txMonth !== monthNum) return false;
-        const blob = `${t.detail || ""} ${t.concept || ""} ${t.account_label || ""}`.toUpperCase();
-        if (unitCodeClean && (blob.startsWith(unitCodeClean + "_") || blob.includes(unitCodeClean + " ") || blob.includes(unitCodeClean + "_"))) {
-          return true;
-        }
-        return ownerClean && ownerClean.length >= 5 && blob.includes(ownerClean);
-      });
-
-      const txPaidMonth = matchedTx.reduce((acc, t) => acc + Number(t.credit || 0), 0);
-      const txDocs = [...new Set(matchedTx.map((t) => (t.doc_number || "").trim()).filter(Boolean))];
-
-      // Meses pagados en el año (desde condo_alicuota_payments o condo_transactions)
-      const paidMonths = [];
-      const unpaidMonths = [];
-      for (let m = 1; m <= 12; m++) {
-        const pM = state.alicuotaPayments.find(
-          (p) => p.unit_id === u.id && Number(p.fiscal_year) === year && Number(p.month_num) === m
-        );
-        const hasTxM = yearTxCredits.some((t) => {
-          const txMonth = Number(String(t.tx_date || "").slice(5, 7));
-          if (txMonth !== m) return false;
-          const blob = `${t.detail || ""} ${t.concept || ""}`.toUpperCase();
-          return (unitCodeClean && blob.includes(unitCodeClean)) || (ownerClean && ownerClean.length >= 5 && blob.includes(ownerClean));
-        });
-        const isPaid = (pM && Number(pM.amount_paid || 0) > 0) || hasTxM;
-        if (isPaid) paidMonths.push(MONTHS[m - 1].slice(0, 3));
-        else unpaidMonths.push(MONTHS[m - 1].slice(0, 3));
-      }
-
-      const txMonthTotals = [];
-      for (let m = 1; m <= 12; m++) {
-        const sumM = yearTxCredits
-          .filter((t) => Number(String(t.tx_date || "").slice(5, 7)) === m)
-          .reduce((a, t) => a + Number(t.credit || 0), 0);
-        if (sumM > 0) txMonthTotals.push(sumM);
-      }
-      const avgUnitFeeFromTx = state.units.length && txMonthTotals.length
-        ? (txMonthTotals.reduce((a, b) => a + b, 0) / txMonthTotals.length) / state.units.length
-        : 0;
-      const fallbackUnitDue = Number(uy?.monthly_fee || 0) > 0 ? Number(uy.monthly_fee) : Number(avgUnitFeeFromTx.toFixed(2));
-      const due = pay && Number(pay.amount_due || 0) > 0 ? Number(pay.amount_due) : fallbackUnitDue;
-      const paid = pay && Number(pay.amount_paid || 0) > 0 ? Number(pay.amount_paid) : txPaidMonth;
-      const balance_due = Math.max(0, due - paid);
-      const docRef = pay?.reference_number || txDocs.join(", ") || "";
-
-      return {
-        unit_id: u.id,
-        unit_code: u.unit_code,
-        owner_name: u.owner_name,
-        owner_email: u.owner_email || "",
-        due,
-        paid,
-        balance_due,
-        paidCount: paidMonths.length,
-        unpaidMonths,
-        payment_method: pay?.payment_method || u.default_payment_method || "transferencia",
-        reference_number: docRef,
-        notes: pay?.notes || ""
-      };
-    });
-
-    const totalDueMonth = rows.reduce((a, r) => a + r.due, 0);
-    const totalPaidMonth = rows.reduce((a, r) => a + r.paid, 0);
-    const totalPendingMonth = rows.reduce((a, r) => a + r.balance_due, 0);
-    const unitsWithDebt = rows.filter((r) => r.balance_due > 0 || r.unpaidMonths.length > 0).length;
-
-    // Resumen consolidado por mes del año
     const monthSummary = MONTHS.map((mLabel, idx) => {
       const mNum = idx + 1;
-      const txCreditsM = yearTxCredits
-        .filter((t) => Number(String(t.tx_date || "").slice(5, 7)) === mNum)
-        .reduce((a, t) => a + Number(t.credit || 0), 0);
+      const rowsTxM = yearTxCredits.filter((t) => Number(String(t.tx_date || "").slice(5, 7)) === mNum);
+      const txCreditsM = rowsTxM.reduce((a, t) => a + Number(t.credit || 0), 0);
       const payRowsM = state.alicuotaPayments.filter(
         (p) => Number(p.fiscal_year) === year && Number(p.month_num) === mNum
       );
@@ -1376,39 +1313,30 @@ function renderClientModule() {
       }, 0);
       const dueM = payRowsM.length && payRowsM.some((p) => Number(p.amount_due || 0) > 0)
         ? payRowsM.reduce((a, p) => a + Number(p.amount_due || 0), 0)
-        : (sumDueUnits > 0 ? sumDueUnits : txCreditsM);
+        : (sumDueUnits > 0 ? sumDueUnits : paidM);
       const pendingM = Math.max(0, dueM - paidM);
-      return { mNum, mLabel, dueM, paidM, pendingM };
+      return { mNum, mLabel, count: rowsTxM.length || payRowsM.length, dueM, paidM, pendingM, rowsTxM };
     });
+
+    const activeMonthSum = monthSummary.find((ms) => ms.mNum === monthNum) || monthSummary[0];
+    const unitsWithPendingCount = state.units.filter((u) => {
+      const uy = state.unitYears.find((x) => x.unit_id === u.id && Number(x.fiscal_year) === year);
+      const pM = state.alicuotaPayments.find((p) => p.unit_id === u.id && Number(p.fiscal_year) === year && Number(p.month_num) === monthNum);
+      const dueU = pM ? Number(pM.amount_due || 0) : Number(uy?.monthly_fee || 0);
+      const paidU = pM ? Number(pM.amount_paid || 0) : 0;
+      return Math.max(0, dueU - paidU) > 0;
+    }).length;
 
     container.innerHTML = `
       <div class="page-header">
-        <h2>Pago de Alícuotas y Alertas · ${year}</h2>
+        <h2>Pago de Alícuotas · ${year}</h2>
         <select id="aliMonthSel" class="topbar-select" style="color:#0f172a;background:#fff;border-color:#cbd5e1;">${MONTHS.map((m, i) => `<option value="${i + 1}" ${monthNum === i + 1 ? "selected" : ""}>${m}</option>`).join("")}</select>
       </div>
-      <div class="kpi-grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px;">
-        <div class="panel-box"><strong>Cuota Mes (${monthName})</strong><div style="font-size:1.3rem;font-weight:700;">${fmtMoney(totalDueMonth)}</div></div>
-        <div class="panel-box"><strong>Recaudado Mes</strong><div style="font-size:1.3rem;font-weight:700;color:#15803d;">${fmtMoney(totalPaidMonth)}</div></div>
-        <div class="panel-box"><strong>Pendiente Mes</strong><div style="font-size:1.3rem;font-weight:700;color:#b91c1c;">${fmtMoney(totalPendingMonth)}</div></div>
-        <div class="panel-box"><strong>Unidades con Pendientes</strong><div style="font-size:1.3rem;font-weight:700;">${unitsWithDebt} / ${rows.length}</div></div>
-      </div>
-      <div class="panel-box">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
-          <h3 style="margin:0;">Consolidado Anual por Mes (${year}) — clic en un mes para inspeccionar</h3>
-          <button type="button" class="btn btn-success btn-sm" id="exportAliSummaryExcelBtn">⬇ Descargar Excel</button>
-        </div>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Mes</th><th class="num">Cuota Estimada</th><th class="num">Pagado / Importado</th><th class="num">Pendiente</th><th>Estado</th></tr></thead>
-          <tbody>
-            ${monthSummary.map((ms) => `<tr>
-              <td><button type="button" class="btn btn-dark btn-sm" data-jump-month="${ms.mNum}">${ms.mLabel}</button></td>
-              <td class="num">${fmtMoney(ms.dueM)}</td>
-              <td class="num">${fmtMoney(ms.paidM)}</td>
-              <td class="num" style="color:${ms.pendingM > 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(ms.pendingM)}</td>
-              <td>${ms.pendingM > 0 ? "⚠️ Con saldo pendiente" : (ms.paidM > 0 ? "✓ Al día" : "Sin registro")}</td>
-            </tr>`).join("")}
-          </tbody>
-        </table></div>
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">Cuota Mes (${monthName})</div><div class="kpi-value">${fmtMoney(activeMonthSum.dueM)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Recaudado Mes</div><div class="kpi-value" style="color:#15803d;">${fmtMoney(activeMonthSum.paidM)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Pendiente Mes</div><div class="kpi-value" style="color:#b91c1c;">${fmtMoney(activeMonthSum.pendingM)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Unidades con Pendientes</div><div class="kpi-value">${unitsWithPendingCount} / ${state.units.length}</div></div>
       </div>
       <div class="panel-box">
         <form id="aliPayForm" class="form-grid">
@@ -1418,76 +1346,98 @@ function renderClientModule() {
           <label>Cuota Mes <input type="number" step="0.01" id="aliDue" required value="0.00" /></label>
           <label>Monto Pagado <input type="number" step="0.01" id="aliPaid" required value="0.00" /></label>
           <label>Medio <select id="aliMethod"><option value="transferencia">transferencia</option><option value="deposito">deposito</option><option value="cheque">cheque</option><option value="efectivo">efectivo</option></select></label>
-          <label>Nro. Comprobante / Transferencia <input type="text" id="aliRef" placeholder="Ej. TRF-77498318" required /></label>
+          <label>Nro. Comprobante <input type="text" id="aliRef" placeholder="Ej. TRF-77498318" required /></label>
           <label>Detalle <input type="text" id="aliNotes" placeholder="Observación de asignación" /></label>
           <button type="submit" class="btn btn-success">Registrar Pago</button>
         </form>
       </div>
       <div class="panel-box">
-        <div class="exec-toolbar">
-          <input type="search" id="aliSearchInput" class="exec-search-input" placeholder="🔍 Buscar propietario, unidad o comprobante..." value="${state.aliSearchQuery || ""}" />
-          <button type="button" class="btn btn-primary btn-sm" id="aliSearchBtn">Buscar</button>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+          <h3 style="margin:0;">Consolidado Anual por Mes (${year}) — clic para desglosar</h3>
+          <button type="button" class="btn btn-success btn-sm" id="exportAliSummaryExcelBtn">⬇ Descargar Año ${year} (Excel)</button>
         </div>
-        <div class="table-wrap"><table><thead><tr><th>Unidad</th><th>Copropietario</th><th>Correo</th><th class="num">Cuota</th><th class="num">Pagado</th><th class="num">Pendiente</th><th>Comprobante / Ref</th><th>Desglose</th><th>Alerta</th></tr></thead><tbody>
-        ${rows.filter((r) => {
-          const q = (state.aliSearchQuery || "").trim().toLowerCase();
-          if (!q) return true;
-          return `${r.unit_code} ${r.owner_name} ${r.owner_email || ""} ${r.reference_number || ""}`.toLowerCase().includes(q);
-        }).map((r) => {
-          const isExp = state.aliExpandedUnitId === r.unit_id;
-          const unitPays = state.alicuotaPayments.filter((p) => p.unit_id === r.unit_id && Number(p.fiscal_year) === year);
-          const monthBreakdown = MONTHS.map((mLbl, idx) => {
-            const mN = idx + 1;
-            const pObj = unitPays.find((p) => Number(p.month_num) === mN);
-            const amt = pObj ? Number(pObj.amount_paid || 0) : 0;
-            const ref = pObj?.reference_number ? `#${pObj.reference_number}` : "-";
-            return `<span class="exec-chip ${amt > 0 ? "exec-chip-ok" : "exec-chip-warn"}">${mLbl.slice(0,3)}: ${fmtMoney(amt)} (${ref})</span>`;
-          }).join(" ");
-          return `<tr>
-            <td><strong>${r.unit_code}</strong></td><td>${r.owner_name}</td><td>${r.owner_email || "-"}</td>
-            <td class="num">${fmtMoney(r.due)}</td><td class="num">${fmtMoney(r.paid)}</td>
-            <td class="num" style="color:${r.balance_due > 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(r.balance_due)}</td>
-            <td>${r.payment_method} ${r.reference_number ? `<span class="exec-chip">#${r.reference_number}</span>` : "<span class=\"exec-chip exec-chip-warn\">Sin comprobante</span>"}</td>
-            <td><button type="button" class="btn btn-dark btn-sm" data-expand-unit="${r.unit_id}">${isExp ? "Ocultar" : "Ver 12 meses"}</button></td>
-            <td>${r.balance_due > 0 || r.unpaidMonths.length > 0 ? `<button type="button" class="btn btn-dark btn-sm" data-alert-unit="${r.unit_id}">✉️ Correo</button>` : "✓"}</td>
-          </tr>${isExp ? `<tr class="exec-detail-row"><td colspan="9"><div class="exec-detail-box"><strong>Desglose anual (${year}) · ${r.unit_code} - ${r.owner_name}:</strong><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${monthBreakdown}</div></div></td></tr>` : ""}`;
-        }).join("") || `<tr><td colspan="9">Sin unidades registradas.</td></tr>`}
-      </tbody></table></div></div>`;
+        <div class="table-wrap"><table>
+          <thead><tr><th>Mes</th><th class="num">Movimientos</th><th class="num">Cuota Estimada</th><th class="num">Pagado / Importado</th><th class="num">Pendiente</th><th>Desglose</th></tr></thead>
+          <tbody>
+            ${monthSummary.map((ms) => {
+              const isOpen = Number(state.aliExpandedMonth) === ms.mNum;
+              const detailTableHtml = ms.rowsTxM.length
+                ? `<div class="table-wrap" style="margin-top:8px;"><table>
+                    <thead>
+                      <tr>
+                        <th>Fecha</th>
+                        <th>Concepto</th>
+                        <th>Detalle / Unidad</th>
+                        <th>Nro. Doc</th>
+                        <th class="num">Ingreso (Crédito)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${ms.rowsTxM.map((t) => `<tr>
+                        <td style="white-space:nowrap;">${t.tx_date || "-"}</td>
+                        <td><strong>${t.concept || "-"}</strong></td>
+                        <td>${t.detail || "-"}</td>
+                        <td><span class="exec-chip">#${t.doc_number || "S/N"}</span></td>
+                        <td class="num" style="color:#15803d;">${fmtMoney(t.credit)}</td>
+                      </tr>`).join("")}
+                      <tr style="background:#f1f5f9;font-weight:700;">
+                        <td colspan="4">Total ${ms.mLabel} ${year} (${ms.rowsTxM.length} movimientos)</td>
+                        <td class="num" style="color:#15803d;">${fmtMoney(ms.paidM)}</td>
+                      </tr>
+                    </tbody>
+                  </table></div>`
+                : `<p style="margin:6px 0 0;color:#64748b;font-size:13px;">Sin cobros registrados en ${ms.mLabel} ${year}.</p>`;
+              return `<tr>
+                <td><strong>${ms.mLabel}</strong></td>
+                <td class="num">${ms.count}</td>
+                <td class="num">${fmtMoney(ms.dueM)}</td>
+                <td class="num">${fmtMoney(ms.paidM)}</td>
+                <td class="num" style="color:${ms.pendingM > 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(ms.pendingM)}</td>
+                <td style="white-space:nowrap;">
+                  <button type="button" class="btn btn-primary btn-sm" data-toggle-ali-month="${ms.mNum}">${isOpen ? "Ocultar" : "Desglosar"}</button>
+                  <button type="button" class="btn btn-success btn-sm" data-export-ali-month="${ms.mNum}" ${ms.rowsTxM.length ? "" : "disabled"}>⬇ Excel</button>
+                </td>
+              </tr>${isOpen ? `<tr class="exec-detail-row"><td colspan="6"><div class="exec-detail-box"><strong>Desglose de ${ms.mLabel} ${year}:</strong>${detailTableHtml}</div></td></tr>` : ""}`;
+            }).join("")}
+          </tbody>
+        </table></div>
+      </div>`;
 
     document.getElementById("aliMonthSel")?.addEventListener("change", (e) => { state.reportMonth = Number(e.target.value); renderClientModule(); });
-    const applyAliSearch = () => {
-      state.aliSearchQuery = (document.getElementById("aliSearchInput")?.value || "").trim();
-      renderClientModule();
-    };
-    document.getElementById("aliSearchBtn")?.addEventListener("click", applyAliSearch);
-    document.getElementById("aliSearchInput")?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { e.preventDefault(); applyAliSearch(); }
-    });
-    container.querySelectorAll("[data-expand-unit]").forEach((btn) => {
+    container.querySelectorAll("[data-toggle-ali-month]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const uid = btn.dataset.expandUnit;
-        state.aliExpandedUnitId = state.aliExpandedUnitId === uid ? null : uid;
+        const m = Number(btn.dataset.toggleAliMonth);
+        state.aliExpandedMonth = state.aliExpandedMonth === m ? null : m;
         renderClientModule();
+      });
+    });
+    container.querySelectorAll("[data-export-ali-month]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const m = Number(btn.dataset.exportAliMonth);
+        const ms = monthSummary.find((x) => x.mNum === m);
+        const rowsExport = (ms?.rowsTxM || []).map((t) => ({
+          Fecha: t.tx_date || "",
+          Mes: ms?.mLabel || "",
+          Año: year,
+          Concepto: t.concept || "",
+          Detalle: t.detail || "",
+          Nro_Doc: t.doc_number || "",
+          Ingreso_Credito: Number(t.credit || 0)
+        }));
+        exportRowsToExcel(`alicuotas_${ms?.mLabel || m}_${year}`, `Alicuotas_${m}`, rowsExport);
       });
     });
     document.getElementById("exportAliSummaryExcelBtn")?.addEventListener("click", () => {
       const rowsExport = monthSummary.map((ms) => ({
         Año: year,
         Mes: ms.mLabel,
+        Movimientos: ms.count,
         Cuota_Estimada: Number(ms.dueM || 0),
         Pagado_Importado: Number(ms.paidM || 0),
-        Pendiente: Number(ms.pendingM || 0),
-        Estado: ms.pendingM > 0 ? "Con saldo pendiente" : (ms.paidM > 0 ? "Al día" : "Sin registro")
+        Pendiente: Number(ms.pendingM || 0)
       }));
       exportRowsToExcel(`alicuotas_consolidado_${year}`, `Alicuotas_${year}`, rowsExport);
     });
-    container.querySelectorAll("[data-jump-month]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.reportMonth = Number(btn.dataset.jumpMonth);
-        renderClientModule();
-      });
-    });
-
     document.getElementById("aliPayForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const unitId = document.getElementById("aliUnitId").value;
@@ -1519,12 +1469,147 @@ function renderClientModule() {
       await loadWorkspaceData();
       renderClientModule();
     });
+    return;
+  }
 
-    container.querySelectorAll("[data-alert-unit]").forEach((btn) => {
+  if (state.activeModule === "income" || state.activeModule === "expenses") {
+    const isIncome = state.activeModule === "income";
+    const fixedCat = isIncome ? "INGRESOS" : "GASTOS";
+    const titleTxt = isIncome ? "Ingresos" : "Gastos";
+    const catRows = yearTx.filter((t) => (t.category || "").toUpperCase() === fixedCat);
+    const totalCat = catRows.reduce((a, t) => a + Number(isIncome ? (t.credit || 0) : (t.debit || 0)), 0);
+
+    const monthlyCat = MONTHS.map((mName, idx) => {
+      const mNum = idx + 1;
+      const rowsM = catRows.filter((t) => Number(String(t.tx_date || "").slice(5, 7)) === mNum);
+      const sumM = rowsM.reduce((a, t) => a + Number(isIncome ? (t.credit || 0) : (t.debit || 0)), 0);
+      return { mNum, mName, count: rowsM.length, sumM, rowsM };
+    });
+
+    container.innerHTML = `
+      <div class="page-header">
+        <h2>${titleTxt} · ${year}</h2>
+        <span class="exec-chip ${isIncome ? "exec-chip-ok" : "exec-chip-warn"}">Total ${titleTxt}: ${fmtMoney(totalCat)}</span>
+      </div>
+      <div class="panel-box">
+        <form id="sepTxForm" class="form-grid">
+          <label>Fecha <input type="date" id="sepTxDate" required value="${year}-01-15" /></label>
+          <label>Rubro <input type="text" id="sepTxRubric" placeholder="${isIncome ? "Ej. 1. Ingresos Ordinarios" : "Ej. 5. Gastos Operativos"}" /></label>
+          <label>Subrubro / Cuenta <input type="text" id="sepTxSub" placeholder="${isIncome ? "Ej. 1.1. Expensa Mensual" : "Ej. 5.1. Limpieza"}" /></label>
+          <label>Concepto <input type="text" id="sepTxConcept" required placeholder="Descripción corta" /></label>
+          <label>Detalle <input type="text" id="sepTxDetail" placeholder="${isIncome ? "Unidad / Copropietario" : "Proveedor / Obs"}" /></label>
+          <label>Nro. Doc <input type="text" id="sepTxDoc" required placeholder="Ej. 001-002-1234" /></label>
+          <label>Monto ($) <input type="number" step="0.01" id="sepTxAmount" required value="0.00" /></label>
+          <button type="submit" class="btn btn-success">Registrar ${isIncome ? "Ingreso" : "Gasto"}</button>
+        </form>
+      </div>
+      <div class="panel-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+          <h3 style="margin:0;">Consolidado Mensual de ${titleTxt} (${year}) — clic para desglosar</h3>
+          <button type="button" class="btn btn-success btn-sm" id="exportSepYearBtn" ${catRows.length ? "" : "disabled"}>⬇ Descargar Año ${year} (Excel)</button>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Mes</th><th class="num">Movimientos</th><th class="num">Total ${titleTxt}</th><th>Desglose</th></tr></thead>
+          <tbody>
+            ${monthlyCat.map((mc) => {
+              const isOpen = Number(state.txExpandedMonth) === mc.mNum;
+              const detailTableHtml = mc.rowsM.length
+                ? `<div class="table-wrap" style="margin-top:8px;"><table>
+                    <thead><tr><th>Fecha</th><th>Concepto</th><th>Detalle</th><th>Nro. Doc</th><th class="num">Monto</th></tr></thead>
+                    <tbody>
+                      ${mc.rowsM.map((t) => `<tr>
+                        <td style="white-space:nowrap;">${t.tx_date || "-"}</td>
+                        <td><strong>${t.concept || "-"}</strong></td>
+                        <td>${t.detail || "-"}</td>
+                        <td><span class="exec-chip">#${t.doc_number || "S/N"}</span></td>
+                        <td class="num" style="color:${isIncome ? "#15803d" : "#b91c1c"};font-weight:700;">${fmtMoney(isIncome ? t.credit : t.debit)}</td>
+                      </tr>`).join("")}
+                      <tr style="background:#f1f5f9;font-weight:700;">
+                        <td colspan="4">Total ${mc.mName} ${year} (${mc.rowsM.length} movimientos)</td>
+                        <td class="num" style="color:${isIncome ? "#15803d" : "#b91c1c"};">${fmtMoney(mc.sumM)}</td>
+                      </tr>
+                    </tbody>
+                  </table></div>`
+                : `<p style="margin:6px 0 0;color:#64748b;font-size:13px;">Sin ${titleTxt.toLowerCase()} en ${mc.mName} ${year}.</p>`;
+              return `<tr>
+                <td><strong>${mc.mName}</strong></td>
+                <td class="num">${mc.count}</td>
+                <td class="num" style="color:${isIncome ? "#15803d" : "#b91c1c"};font-weight:700;">${fmtMoney(mc.sumM)}</td>
+                <td style="white-space:nowrap;">
+                  <button type="button" class="btn btn-primary btn-sm" data-toggle-sep-month="${mc.mNum}">${isOpen ? "Ocultar" : "Desglosar"}</button>
+                  <button type="button" class="btn btn-success btn-sm" data-export-sep-month="${mc.mNum}" ${mc.count ? "" : "disabled"}>⬇ Excel</button>
+                </td>
+              </tr>${isOpen ? `<tr class="exec-detail-row"><td colspan="4"><div class="exec-detail-box"><strong>Desglose de ${titleTxt} · ${mc.mName} ${year}:</strong>${detailTableHtml}</div></td></tr>` : ""}`;
+            }).join("")}
+          </tbody>
+        </table></div>
+      </div>`;
+
+    document.getElementById("exportSepYearBtn")?.addEventListener("click", () => {
+      const rowsExport = catRows.map((t) => ({
+        Fecha: t.tx_date || "",
+        Mes: t.month_label || "",
+        Año: t.fiscal_year || year,
+        Categoría: fixedCat,
+        Rubro: t.rubric_group || t.account_label || "",
+        Concepto: t.concept || "",
+        Detalle: t.detail || "",
+        Nro_Doc: t.doc_number || "",
+        Monto: Number(isIncome ? (t.credit || 0) : (t.debit || 0))
+      }));
+      exportRowsToExcel(`${fixedCat.toLowerCase()}_${year}`, `${titleTxt}_${year}`, rowsExport);
+    });
+    container.querySelectorAll("[data-toggle-sep-month]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const row = rows.find((x) => x.unit_id === btn.dataset.alertUnit);
-        if (row) sendMorosidadEmailAlert(row, monthName);
+        const m = Number(btn.dataset.toggleSepMonth);
+        state.txExpandedMonth = state.txExpandedMonth === m ? null : m;
+        renderClientModule();
       });
+    });
+    container.querySelectorAll("[data-export-sep-month]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const m = Number(btn.dataset.exportSepMonth);
+        const mc = monthlyCat.find((x) => x.mNum === m);
+        const rowsExport = (mc?.rowsM || []).map((t) => ({
+          Fecha: t.tx_date || "",
+          Mes: mc?.mLabel || "",
+          Año: t.fiscal_year || year,
+          Categoría: fixedCat,
+          Concepto: t.concept || "",
+          Detalle: t.detail || "",
+          Nro_Doc: t.doc_number || "",
+          Monto: Number(isIncome ? (t.credit || 0) : (t.debit || 0))
+        }));
+        exportRowsToExcel(`${fixedCat.toLowerCase()}_${mc?.mName || m}_${year}`, `${titleTxt}_${m}`, rowsExport);
+      });
+    });
+    document.getElementById("sepTxForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const txDate = document.getElementById("sepTxDate").value;
+      const dt = new Date(`${txDate}T12:00:00`);
+      const amount = parseFloat(document.getElementById("sepTxAmount").value || "0");
+      const docNumber = document.getElementById("sepTxDoc").value.trim();
+      const detailBase = document.getElementById("sepTxDetail").value.trim();
+      if (amount <= 0) { alert("Ingresa un monto mayor a 0."); return; }
+      const { error } = await sb.from("condo_transactions").insert({
+        workspace_id: state.activeWorkspaceId,
+        created_by: state.user.id,
+        tx_date: txDate,
+        month_label: MONTHS[dt.getMonth()] || "ENERO",
+        fiscal_year: Number(txDate.slice(0, 4)) || year,
+        category: fixedCat,
+        rubric_group: document.getElementById("sepTxRubric").value.trim(),
+        rubric_sub: document.getElementById("sepTxSub").value.trim(),
+        account_label: document.getElementById("sepTxSub").value.trim(),
+        concept: document.getElementById("sepTxConcept").value.trim(),
+        detail: docNumber ? `${detailBase} (Doc: ${docNumber})`.trim() : detailBase,
+        doc_number: docNumber,
+        debit: isIncome ? 0 : amount,
+        credit: isIncome ? amount : 0
+      });
+      if (error) { alert(error.message); return; }
+      await loadWorkspaceData();
+      renderClientModule();
     });
     return;
   }
