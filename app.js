@@ -1018,6 +1018,37 @@ function sendMorosidadEmailAlert(row, monthName) {
   window.open(`mailto:${row.owner_email}?subject=${subject}&body=${body}`, "_blank");
 }
 
+
+function exportRowsToExcel(filename, sheetName, rows) {
+  if (!rows || !rows.length) {
+    alert("No hay registros para exportar en este mes.");
+    return;
+  }
+  if (window.XLSX && window.XLSX.utils) {
+    const ws = window.XLSX.utils.json_to_sheet(rows);
+    const wb = window.XLSX.utils.book_new();
+    window.XLSX.utils.book_append_sheet(wb, ws, String(sheetName || "Datos").slice(0, 31));
+    window.XLSX.writeFile(wb, `${filename}.xlsx`);
+    return;
+  }
+  // Fallback CSV con UTF-8 BOM para abrir directo en Excel
+  const headers = Object.keys(rows[0]);
+  const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = "\uFEFF" + [
+    headers.map(esc).join(";"),
+    ...rows.map((r) => headers.map((h) => esc(r[h])).join(";"))
+  ].join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${filename}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 function renderClientModule() {
   syncGlobalYearSelect();
   renderAccountHeaderBanner();
@@ -1362,7 +1393,10 @@ function renderClientModule() {
         <div class="panel-box"><strong>Unidades con Pendientes</strong><div style="font-size:1.3rem;font-weight:700;">${unitsWithDebt} / ${rows.length}</div></div>
       </div>
       <div class="panel-box">
-        <h3>Consolidado Anual por Mes (${year}) — clic en un mes para inspeccionar</h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+          <h3 style="margin:0;">Consolidado Anual por Mes (${year}) — clic en un mes para inspeccionar</h3>
+          <button type="button" class="btn btn-success btn-sm" id="exportAliSummaryExcelBtn">⬇ Descargar Excel</button>
+        </div>
         <div class="table-wrap"><table>
           <thead><tr><th>Mes</th><th class="num">Cuota Estimada</th><th class="num">Pagado / Importado</th><th class="num">Pendiente</th><th>Estado</th></tr></thead>
           <tbody>
@@ -1435,6 +1469,17 @@ function renderClientModule() {
         state.aliExpandedUnitId = state.aliExpandedUnitId === uid ? null : uid;
         renderClientModule();
       });
+    });
+    document.getElementById("exportAliSummaryExcelBtn")?.addEventListener("click", () => {
+      const rowsExport = monthSummary.map((ms) => ({
+        Año: year,
+        Mes: ms.mLabel,
+        Cuota_Estimada: Number(ms.dueM || 0),
+        Pagado_Importado: Number(ms.paidM || 0),
+        Pendiente: Number(ms.pendingM || 0),
+        Estado: ms.pendingM > 0 ? "Con saldo pendiente" : (ms.paidM > 0 ? "Al día" : "Sin registro")
+      }));
+      exportRowsToExcel(`alicuotas_consolidado_${year}`, `Alicuotas_${year}`, rowsExport);
     });
     container.querySelectorAll("[data-jump-month]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1528,16 +1573,47 @@ function renderClientModule() {
         </form>
       </div>
       <div class="panel-box">
-        <h3>Consolidado Mensual (${year}) — clic para desglosar</h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+          <h3 style="margin:0;">Consolidado Mensual (${year}) — clic para desglosar</h3>
+          <button type="button" class="btn btn-success btn-sm" id="exportYearTxExcelBtn" ${yearTx.length ? "" : "disabled"}>⬇ Descargar Año ${year} (Excel)</button>
+        </div>
         <div class="table-wrap"><table>
           <thead><tr><th>Mes</th><th class="num">Movimientos</th><th class="num">Débitos (Gastos)</th><th class="num">Créditos (Ingresos)</th><th class="num">Neto</th><th>Desglose</th></tr></thead>
           <tbody>
             ${monthlyConsolidado.map((mc) => {
               const isOpen = Number(state.txExpandedMonth) === mc.mNum;
               const monthRows = yearTx.filter((t) => Number(String(t.tx_date || "").slice(5, 7)) === mc.mNum);
-              const detailHtml = monthRows.length
-                ? monthRows.map((t) => `<li><strong>${t.tx_date}</strong> · ${t.category} · ${t.concept || ""} · <span class="exec-chip">#${t.doc_number || "S/N"}</span> · Ing: <strong>${fmtMoney(t.credit)}</strong> / Egr: <strong>${fmtMoney(t.debit)}</strong></li>`).join("")
-                : "<li>Sin movimientos en este mes.</li>";
+              const detailTableHtml = monthRows.length
+                ? `<div class="table-wrap" style="margin-top:8px;"><table>
+                    <thead>
+                      <tr>
+                        <th>Fecha</th>
+                        <th>Categoría</th>
+                        <th>Concepto</th>
+                        <th>Detalle / Unidad</th>
+                        <th>Nro. Doc</th>
+                        <th class="num">Ingreso (Crédito)</th>
+                        <th class="num">Egreso (Débito)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${monthRows.map((t) => `<tr>
+                        <td style="white-space:nowrap;">${t.tx_date || "-"}</td>
+                        <td><span class="exec-chip ${(t.category || "").toUpperCase() === "INGRESOS" ? "exec-chip-ok" : "exec-chip-warn"}">${t.category || "-"}</span></td>
+                        <td><strong>${t.concept || "-"}</strong></td>
+                        <td>${t.detail || "-"}</td>
+                        <td><span class="exec-chip">#${t.doc_number || "S/N"}</span></td>
+                        <td class="num" style="color:${Number(t.credit || 0) > 0 ? "#15803d" : "#64748b"};">${fmtMoney(t.credit)}</td>
+                        <td class="num" style="color:${Number(t.debit || 0) > 0 ? "#b91c1c" : "#64748b"};">${fmtMoney(t.debit)}</td>
+                      </tr>`).join("")}
+                      <tr style="background:#f1f5f9;font-weight:700;">
+                        <td colspan="5">Total ${mc.mName} ${year} (${monthRows.length} movimientos)</td>
+                        <td class="num" style="color:#15803d;">${fmtMoney(mc.credM)}</td>
+                        <td class="num" style="color:#b91c1c;">${fmtMoney(mc.debM)}</td>
+                      </tr>
+                    </tbody>
+                  </table></div>`
+                : `<p style="margin:6px 0 0;color:#64748b;font-size:13px;">Sin movimientos en ${mc.mName} ${year}.</p>`;
               return `<tr>
                 <td><strong>${mc.mName}</strong></td>
                 <td class="num">${mc.count}</td>
@@ -1546,9 +1622,9 @@ function renderClientModule() {
                 <td class="num" style="color:${mc.netM < 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(mc.netM)}</td>
                 <td style="white-space:nowrap;">
                   <button type="button" class="btn btn-primary btn-sm" data-toggle-month="${mc.mNum}">${isOpen ? "Ocultar" : "Desglosar"}</button>
-                  <button type="button" class="btn btn-dark btn-sm" data-filter-month="${mc.mNum}">Filtrar abajo</button>
+                  <button type="button" class="btn btn-success btn-sm" data-export-month="${mc.mNum}" ${mc.count ? "" : "disabled"}>⬇ Excel</button>
                 </td>
-              </tr>${isOpen ? `<tr class="exec-detail-row"><td colspan="6"><div class="exec-detail-box"><strong>Desglose de ${mc.mName} ${year}:</strong><ul style="margin:6px 0 0 18px;font-size:12.5px;">${detailHtml}</ul></div></td></tr>` : ""}`;
+              </tr>${isOpen ? `<tr class="exec-detail-row"><td colspan="6"><div class="exec-detail-box"><strong>Desglose de ${mc.mName} ${year}:</strong>${detailTableHtml}</div></td></tr>` : ""}`;
             }).join("")}
           </tbody>
         </table></div>
@@ -1609,6 +1685,21 @@ function renderClientModule() {
       state.txFilterCat = e.target.value;
       renderClientModule();
     });
+    document.getElementById("exportYearTxExcelBtn")?.addEventListener("click", () => {
+      const rowsAll = yearTx.map((t) => ({
+        Fecha: t.tx_date || "",
+        Mes: t.month_label || "",
+        Año: t.fiscal_year || year,
+        Categoría: t.category || "",
+        Rubro: t.rubric_group || t.account_label || "",
+        Concepto: t.concept || "",
+        Detalle: t.detail || "",
+        Nro_Doc: t.doc_number || "",
+        Ingreso_Credito: Number(t.credit || 0),
+        Egreso_Debito: Number(t.debit || 0)
+      }));
+      exportRowsToExcel(`consolidado_movimientos_${year}`, `Movimientos_${year}`, rowsAll);
+    });
     container.querySelectorAll("[data-toggle-month]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const m = Number(btn.dataset.toggleMonth);
@@ -1624,10 +1715,25 @@ function renderClientModule() {
     document.getElementById("txSearchInput")?.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); applyTxSearch(); }
     });
-    container.querySelectorAll("[data-filter-month]").forEach((btn) => {
+    container.querySelectorAll("[data-export-month]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.txFilterMonth = Number(btn.dataset.filterMonth);
-        renderClientModule();
+        const m = Number(btn.dataset.exportMonth);
+        const mName = MONTHS[m - 1] || `MES_${m}`;
+        const rowsM = yearTx
+          .filter((t) => Number(String(t.tx_date || "").slice(5, 7)) === m)
+          .map((t) => ({
+            Fecha: t.tx_date || "",
+            Mes: mName,
+            Año: t.fiscal_year || year,
+            Categoría: t.category || "",
+            Rubro: t.rubric_group || t.account_label || "",
+            Concepto: t.concept || "",
+            Detalle: t.detail || "",
+            Nro_Doc: t.doc_number || "",
+            Ingreso_Credito: Number(t.credit || 0),
+            Egreso_Debito: Number(t.debit || 0)
+          }));
+        exportRowsToExcel(`movimientos_${mName}_${year}`, `${mName}_${year}`, rowsM);
       });
     });
 
