@@ -8,6 +8,11 @@
 #nxBox{position:fixed;inset:0;z-index:99998;overflow:auto;background:#fff;color:#111;padding:24px}#nxBox td{color:#111;padding:4px;border-bottom:1px solid #ddd}#nxBox table{width:100%;max-width:760px}
 #nxBtn{position:fixed;right:16px;bottom:72px;z-index:9999;padding:12px 18px;border:0;border-radius:24px;background:#1e3a8a;color:#fff;cursor:pointer}
 @media print{body:has(#nxBox)>*:not(#nxBox){display:none!important}#nxBox{position:static}#nxBox .np{display:none}}`;
+  css.textContent += `#nxBtn,#balancesBtn{display:none!important}
+.nx-rep{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}.nx-rep button{padding:12px 18px;border:0;border-radius:8px;background:#1e3a8a;color:#fff;font-weight:600;cursor:pointer}
+.nx-tabla td,.nx-tabla th{white-space:nowrap;padding:8px 12px}.nx-mes td{background:#e8eef7;border-top:2px solid #fff;font-size:15px}.nx-mes small{color:#64748b;font-weight:400;margin-left:8px}
+.nx-tabla tr.nx-sub>*{background:#1e3a8a;color:#fff;font-size:12px;text-align:left}.nx-tabla tr.nx-oculta{display:none}
+#balancesBox h3{background:#1e3a8a;color:#fff;padding:8px 12px;border-radius:6px}#balancesBox td{padding:6px 12px}`;
   document.head.appendChild(css);
 
   const TITULOS = [[/Listado Exclusivo de INGRESOS\s*\(\d+\)/i, "Detalle de Ingresos por Mes"], [/Listado Exclusivo de (GASTOS|EGRESOS)\s*\(\d+\)/i, "Detalle de Gastos por Mes"],
@@ -36,18 +41,55 @@
       });
       if (!grupos.size) return;
       t.dataset.nx = 1;
-      const cols = t.rows[0].cells.length;
-      const col = [...t.rows[0].cells].findIndex((c) => /total|monto|valor|cobrado/i.test(c.textContent));
+      t.classList.add("nx-tabla");
+      t.parentElement.style.overflowX = "auto";
+      const head = t.rows[0], cols = head.cells.length;
+      const col = [...head.cells].findIndex((c) => /total|monto|valor|cobrado/i.test(c.textContent));
       [...grupos.keys()].sort().forEach((k) => {
         const filas = grupos.get(k);
-        const total = col < 0 ? null : filas.reduce((a, r) => a + (parseFloat((r.cells[col]?.textContent || "").replace(/[^0-9.\-]/g, "")) || 0), 0);
+        const total = filas.reduce((x, r) => x + (parseFloat((r.cells[col]?.textContent || "").replace(/[^0-9.\-]/g, "")) || 0), 0);
         const h = document.createElement("tr");
         h.className = "nx-mes";
-        h.innerHTML = `<td colspan="${cols}">▸ ${MES[+k.slice(5) - 1]} ${k.slice(0, 4)} · ${filas.length} movimientos${total === null ? "" : " · " + money(total)}</td>`;
-        t.tBodies[0].appendChild(h);
+        const titulo = `<span class="nx-f">▸</span> ${MES[+k.slice(5) - 1]} ${k.slice(0, 4)} <small>${filas.length} mov.</small>`;
+        h.innerHTML = col > 0 ? `<td colspan="${col}">${titulo}</td><td style="text-align:right">${money(total)}</td>${cols - col > 1 ? `<td colspan="${cols - col - 1}"></td>` : ""}` : `<td colspan="${cols}">${titulo}</td>`;
+        const sub = head.cloneNode(true);
+        sub.className = "nx-sub nx-oculta";
+        t.tBodies[0].append(h, sub);
         filas.forEach((r) => { r.classList.add("nx-oculta"); t.tBodies[0].appendChild(r); });
-        h.onclick = () => filas.forEach((r) => r.classList.toggle("nx-oculta"));
+        h.onclick = () => {
+          [sub, ...filas].forEach((r) => r.classList.toggle("nx-oculta"));
+          h.querySelector(".nx-f").textContent = sub.classList.contains("nx-oculta") ? "▸" : "▾";
+        };
       });
+      if (head.parentElement.tagName === "THEAD") head.parentElement.style.display = "none";
+    });
+    // reportes reunidos en el módulo Balance y Reportes
+    const tit = [...root.querySelectorAll("h2,h3")].find((h) => /Reportes Contables/i.test(h.textContent));
+    if (tit && !root.querySelector(".nx-rep")) {
+      const bar = document.createElement("div");
+      bar.className = "nx-rep";
+      [["📊 Estado financiero", () => document.getElementById("balancesBtn").click()], ["🗓️ Informe económico mensual", abrir], ["📝 Informe de actividades", actividades]].forEach(([n, fn]) => {
+        const x = document.createElement("button");
+        x.type = "button"; x.textContent = n; x.onclick = fn; bar.appendChild(x);
+      });
+      tit.after(bar);
+    }
+  }
+
+  function actividades() {
+    const box = document.createElement("div");
+    box.id = "nxBox";
+    const ws = state.workspaces.find((w) => w.id === state.activeWorkspaceId);
+    box.innerHTML = `<p class="np"><button id="x">Cerrar</button> <button id="p">Imprimir / PDF</button> <label>Fotos <input type="file" id="ft" accept="image/*" multiple></label><br><small>Escribe sobre el texto. Este informe no se guarda: imprímelo o guárdalo en PDF antes de cerrar.</small></p>
+      <div style="max-width:760px;margin:auto"><h2>${esc(ws?.name)}</h2><div contenteditable="true"><h3>Informe de actividades · [mes y año]</h3><p>Presentamos las actividades realizadas por la administración y la directiva durante el mes:</p><ul><li><b>Mantenimiento:</b> detalle y fechas</li><li><b>Limpieza:</b> detalle y fechas</li><li><b>Cobro de expensas:</b> novedades</li></ul><p>Atentamente,<br><br><br>Administración</p></div><div id="gal" style="display:grid;grid-template-columns:1fr 1fr;gap:12px"></div></div>`;
+    document.body.appendChild(box);
+    box.querySelector("#x").onclick = () => box.remove();
+    box.querySelector("#p").onclick = () => window.print();
+    box.querySelector("#ft").onchange = (e) => [...e.target.files].forEach((f) => {
+      const img = new Image();
+      img.src = URL.createObjectURL(f);
+      img.style.cssText = "width:100%;max-height:320px;object-fit:contain;break-inside:avoid";
+      box.querySelector("#gal").appendChild(img);
     });
   }
   let espera;
