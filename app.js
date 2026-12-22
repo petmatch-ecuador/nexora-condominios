@@ -186,6 +186,8 @@ const state = {
   txSearchQuery: "",
   txExpandedMonth: null,
   unitSearchQuery: "",
+  unitFilterMonth: 0,
+  unitShowResults: false,
   aliSearchQuery: "",
   aliExpandedUnitId: null,
   unitExpandedId: null,
@@ -1278,10 +1280,17 @@ function renderClientModule() {
     const monthNum = Number(state.reportMonth || 1);
     const monthName = MONTHS[monthNum - 1] || "ENERO";
 
+    const fMonth = Number(state.unitFilterMonth || 0);
     const unitRows = fin.cxcRows.filter((u) => {
-      if (!qUnit) return true;
-      return `${u.unit_code} ${u.owner_name} ${u.tenant_name || ""} ${u.owner_email || ""}`.toLowerCase().includes(qUnit);
+      const matchText = !qUnit || `${u.unit_code} ${u.owner_name} ${u.tenant_name || ""} ${u.owner_email || ""}`.toLowerCase().includes(qUnit);
+      if (!matchText) return false;
+      if (fMonth > 0) {
+        const mb = u.monthBreakdown?.[fMonth - 1];
+        return mb && (Number(mb.paid || 0) > 0 || Number(mb.pending || 0) > 0 || Number(mb.due || 0) > 0);
+      }
+      return true;
     });
+    const showUnitTable = Boolean(state.unitShowResults || qUnit || fMonth > 0);
 
     const totalAnnual = unitRows.reduce((a, r) => a + r.annual_fee, 0);
     const totalPaidYear = unitRows.reduce((a, r) => a + r.paid_year, 0);
@@ -1347,12 +1356,19 @@ function renderClientModule() {
       </div>
 
       <div class="panel-box">
-        <div class="exec-toolbar">
+        <div class="exec-toolbar" style="flex-wrap:wrap;gap:8px;align-items:center;">
           <input type="search" id="unitSearchInput" class="exec-search-input" placeholder="🔍 Buscar unidad, propietario, arrendatario o correo..." value="${state.unitSearchQuery || ""}" />
-          <button type="button" class="btn btn-primary btn-sm" id="unitSearchBtn">Buscar</button>
+          <select id="unitMonthFilter" class="topbar-select" style="color:#0f172a;background:#fff;border-color:#cbd5e1;">
+            <option value="0" ${Number(state.unitFilterMonth || 0) === 0 ? "selected" : ""}>Todos los meses</option>
+            ${MONTHS.map((m, i) => `<option value="${i + 1}" ${Number(state.unitFilterMonth || 0) === i + 1 ? "selected" : ""}>${m}</option>`).join("")}
+          </select>
+          <button type="button" class="btn btn-primary btn-sm" id="unitSearchBtn">🔍 Buscar / Filtrar</button>
+          <button type="button" class="btn btn-dark btn-sm" id="unitToggleListBtn">${(state.unitShowResults || qUnit || Number(state.unitFilterMonth || 0) > 0) ? "Ocultar listado" : "Ver todos los registros"}</button>
           <button type="button" class="btn btn-success btn-sm" id="exportUnitsExcelBtn">⬇ Exportar (${year})</button>
         </div>
-        <div class="table-wrap"><table>
+        ${!showUnitTable ? `<div style="padding:18px;text-align:center;color:#64748b;background:#f8fafc;border-radius:8px;margin-top:8px;">
+          Hay <strong>${fin.cxcRows.length}</strong> unidades registradas en ${year}. Usa el buscador, elige un mes o pulsa <strong>"Ver todos los registros"</strong> para mostrar el listado.
+        </div>` : `<div class="table-wrap"><table>
           <thead><tr>
             <th>Unidad</th><th>Propietario / Arrendatario</th><th class="num">Cuota Mes</th>
             <th class="num">Monto Anual</th><th class="num">Pagado Año</th><th class="num">Saldo Pendiente</th>
@@ -1362,7 +1378,7 @@ function renderClientModule() {
             ${unitRows.map((u) => {
               const isOpen = state.unitExpandedId === u.unit_id;
               return `<tr>
-                <td><strong>${u.unit_code}</strong><br><small style="color:#64748b">${u.alicuota_percentage.toFixed(4)}%</small></td>
+                <td><strong>${u.unit_code}</strong></td>
                 <td>
                   <strong>${u.owner_name}</strong>
                   ${u.tenant_name ? `<br><small style="color:#0369a1;">Arrendatario: ${u.tenant_name}</small>` : ""}
@@ -1400,7 +1416,7 @@ function renderClientModule() {
               <td></td>
             </tr>
           </tbody>
-        </table></div>
+        </table></div>`}
       </div>`;
 
     const syncQuickPayerAndFee = () => {
@@ -1535,8 +1551,28 @@ function renderClientModule() {
       await loadWorkspaceData();
       renderClientModule();
     });
-    const applyUnitSearch = () => { state.unitSearchQuery = (document.getElementById("unitSearchInput")?.value || "").trim(); renderClientModule(); };
+    const applyUnitSearch = () => {
+      state.unitSearchQuery = (document.getElementById("unitSearchInput")?.value || "").trim();
+      state.unitFilterMonth = Number(document.getElementById("unitMonthFilter")?.value || 0);
+      state.unitShowResults = true;
+      renderClientModule();
+    };
     document.getElementById("unitSearchBtn")?.addEventListener("click", applyUnitSearch);
+    document.getElementById("unitMonthFilter")?.addEventListener("change", (e) => {
+      state.unitFilterMonth = Number(e.target.value || 0);
+      state.unitShowResults = true;
+      renderClientModule();
+    });
+    document.getElementById("unitToggleListBtn")?.addEventListener("click", () => {
+      if (state.unitShowResults || qUnit || fMonth > 0) {
+        state.unitShowResults = false;
+        state.unitSearchQuery = "";
+        state.unitFilterMonth = 0;
+      } else {
+        state.unitShowResults = true;
+      }
+      renderClientModule();
+    });
     container.querySelectorAll("[data-edit-unit]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const row = fin.cxcRows.find((x) => x.unit_id === btn.dataset.editUnit);
