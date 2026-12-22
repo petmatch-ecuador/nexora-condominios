@@ -1449,19 +1449,40 @@ function renderClientModule() {
 
       let unit = state.units.find((u) => u.unit_code.toUpperCase() === unitCode.toUpperCase());
       if (!unit) {
-        const { data, error } = await sb.from("condo_units").insert({
-          workspace_id: state.activeWorkspaceId, unit_code: unitCode, owner_name: ownerName, owner_email: ownerEmail
+        let { data, error } = await sb.from("condo_units").insert({
+          workspace_id: state.activeWorkspaceId, unit_code: unitCode, owner_name: ownerName, owner_email: ownerEmail, tenant_name: tenantName
         }).select().single();
+        if (error && (error.message || "").toLowerCase().includes("tenant_name")) {
+          const retry = await sb.from("condo_units").insert({
+            workspace_id: state.activeWorkspaceId, unit_code: unitCode, owner_name: ownerName, owner_email: ownerEmail
+          }).select().single();
+          data = retry.data; error = retry.error;
+        }
         if (error) { alert(error.message); return; }
         unit = data;
       } else {
-        await sb.from("condo_units").update({ owner_name: ownerName, owner_email: ownerEmail }).eq("id", unit.id).eq("workspace_id", state.activeWorkspaceId);
+        let { error: upErr } = await sb.from("condo_units").update({
+          owner_name: ownerName, owner_email: ownerEmail, tenant_name: tenantName
+        }).eq("id", unit.id).eq("workspace_id", state.activeWorkspaceId);
+        if (upErr && (upErr.message || "").toLowerCase().includes("tenant_name")) {
+          await sb.from("condo_units").update({
+            owner_name: ownerName, owner_email: ownerEmail
+          }).eq("id", unit.id).eq("workspace_id", state.activeWorkspaceId);
+        }
       }
-      unit.tenant_name = tenantName;
-      const { error: uyErr } = await sb.from("condo_unit_years").upsert({
+      if (unit) unit.tenant_name = tenantName;
+      let { error: uyErr } = await sb.from("condo_unit_years").upsert({
         workspace_id: state.activeWorkspaceId, unit_id: unit.id, fiscal_year: year,
-        monthly_fee: monthlyFee, opening_receivable: openCxc, monthly_fee_due: openCxc, active: true
+        monthly_fee: monthlyFee, opening_receivable: openCxc, monthly_fee_due: openCxc,
+        alicuota_percentage: alicuotaPct, active: true
       }, { onConflict: "workspace_id,unit_id,fiscal_year" });
+      if (uyErr && (uyErr.message || "").toLowerCase().includes("alicuota_percentage")) {
+        const retryUy = await sb.from("condo_unit_years").upsert({
+          workspace_id: state.activeWorkspaceId, unit_id: unit.id, fiscal_year: year,
+          monthly_fee: monthlyFee, opening_receivable: openCxc, monthly_fee_due: openCxc, active: true
+        }, { onConflict: "workspace_id,unit_id,fiscal_year" });
+        uyErr = retryUy.error;
+      }
       if (uyErr) { alert(uyErr.message); return; }
       addAuditEntry("GUARDAR_UNIDAD", "condo_units", `${unitCode} · ${ownerName} · Cuota ${fmtMoney(monthlyFee)}/mes`);
       await loadWorkspaceData();
