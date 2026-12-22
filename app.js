@@ -138,6 +138,49 @@ const state = {
   importFileHash: "",
   importLockInfo: null,
   importReplaceConfirmed: false,
+  incomeExpenseTab: "INGRESOS",
+  chartOfAccounts: [
+    { code: "1.1.01", name: "Caja General", type: "ACTIVO", flow: "BOTH" },
+    { code: "1.1.02", name: "Banco Cuenta Corriente Operativa", type: "ACTIVO", flow: "BOTH" },
+    { code: "1.1.03", name: "Banco Fondo de Reserva", type: "ACTIVO", flow: "BOTH" },
+    { code: "1.1.04", name: "Cuentas por Cobrar Alícuotas", type: "ACTIVO", flow: "INCOME" },
+    { code: "1.1.05", name: "Crédito Tributario IVA / Retenciones", type: "ACTIVO", flow: "EXPENSE" },
+    { code: "2.1.01", name: "Cuentas por Pagar Proveedores", type: "PASIVO", flow: "EXPENSE" },
+    { code: "2.1.02", name: "Retenciones en la Fuente IR por Pagar (SRI)", type: "PASIVO", flow: "EXPENSE" },
+    { code: "2.1.03", name: "Retenciones de IVA por Pagar (SRI)", type: "PASIVO", flow: "EXPENSE" },
+    { code: "2.1.05", name: "Fondo de Reserva (Pasivo/Asignado)", type: "PASIVO", flow: "BOTH" },
+    { code: "3.1.01", name: "Patrimonio / Superávit Acumulado", type: "PATRIMONIO", flow: "BOTH" },
+    { code: "4.1.01", name: "Alícuotas ordinarias", type: "INGRESO", flow: "INCOME" },
+    { code: "4.1.02", name: "Cuotas extraordinarias", type: "INGRESO", flow: "INCOME" },
+    { code: "4.1.03", name: "Uso de áreas comunes / Alquileres", type: "INGRESO", flow: "INCOME" },
+    { code: "4.1.04", name: "Multas y recargos por mora", type: "INGRESO", flow: "INCOME" },
+    { code: "4.1.05", name: "Otros ingresos / Intereses bancarios", type: "INGRESO", flow: "INCOME" },
+    { code: "5.1.01", name: "Seguridad y guardianía", type: "GASTO", flow: "EXPENSE" },
+    { code: "5.1.02", name: "Limpieza y mantenimiento", type: "GASTO", flow: "EXPENSE" },
+    { code: "5.1.03", name: "Servicios básicos (agua, luz, telecom)", type: "GASTO", flow: "EXPENSE" },
+    { code: "5.1.04", name: "Mantenimiento de ascensores y equipos", type: "GASTO", flow: "EXPENSE" },
+    { code: "5.1.05", name: "Jardinería y áreas verdes", type: "GASTO", flow: "EXPENSE" },
+    { code: "5.1.06", name: "Administración y honorarios", type: "GASTO", flow: "EXPENSE" },
+    { code: "5.1.07", name: "Seguros del condominio", type: "GASTO", flow: "EXPENSE" },
+    { code: "5.1.08", name: "Comisiones y gastos bancarios", type: "GASTO", flow: "EXPENSE" }
+  ],
+  withholdingRates: {
+    ir: [
+      { code: "IR_0", label: "0% - Sin retención IR", rate: 0 },
+      { code: "IR_1", label: "1% - Transporte / Energía / Servicios básicos", rate: 0.01 },
+      { code: "IR_1_75", label: "1.75% - Transferencia bienes / suministros", rate: 0.0175 },
+      { code: "IR_2", label: "2% - Servicios mano de obra / seguros", rate: 0.02 },
+      { code: "IR_2_75", label: "2.75% - Mantenimiento / contratistas", rate: 0.0275 },
+      { code: "IR_8", label: "8% - Arrendamiento inmuebles", rate: 0.08 },
+      { code: "IR_10", label: "10% - Honorarios profesionales", rate: 0.10 }
+    ],
+    iva: [
+      { code: "IVA_0", label: "0% - Sin retención IVA", rate: 0 },
+      { code: "IVA_30", label: "30% - Bienes", rate: 0.30 },
+      { code: "IVA_70", label: "70% - Servicios", rate: 0.70 },
+      { code: "IVA_100", label: "100% - Honorarios / Liquidación compra", rate: 1.00 }
+    ]
+  },
   txFilterMonth: 0,
   txFilterCat: "ALL",
   txSearchQuery: "",
@@ -381,9 +424,22 @@ function ensureMyAccountNavItem() {
       if (beforeEl) nav.insertBefore(b, beforeEl);
       else nav.appendChild(b);
     };
+    // Unificar catálogo de unidades/alícuotas y flujo contable separado (Ingresos | Gastos)
+    const aliBtn = nav.querySelector('[data-module="alicuotas"]');
+    if (aliBtn) aliBtn.remove();
+    const txBtn = nav.querySelector('[data-module="transactions"]');
+    if (txBtn) txBtn.remove();
+    const incBtn = nav.querySelector('[data-module="income"]');
+    if (incBtn) incBtn.remove();
+    const expBtn = nav.querySelector('[data-module="expenses"]');
+    if (expBtn) expBtn.remove();
+
+    const unitsBtn = nav.querySelector('[data-module="units"]');
+    if (unitsBtn) unitsBtn.textContent = "🏢 Unidades y Alícuotas";
+
     const cxpBtn = nav.querySelector('[data-module="payables"]');
-    addModBtn("income", "💵 Ingresos", cxpBtn);
-    addModBtn("expenses", "🧾 Gastos", cxpBtn);
+    addModBtn("accountingFlow", "📒 Ingresos y Gastos", cxpBtn);
+    addModBtn("chartOfAccounts", "🗂️ Catálogo de Cuentas", cxpBtn);
     nav.appendChild(abtn);
   }
 }
@@ -1085,6 +1141,10 @@ function renderClientModule() {
   syncGlobalYearSelect();
   renderAccountHeaderBanner();
   const container = document.getElementById("moduleContent");
+  if (state.activeModule === "income") { state.activeModule = "accountingFlow"; state.incomeExpenseTab = "INGRESOS"; }
+  if (state.activeModule === "expenses") { state.activeModule = "accountingFlow"; state.incomeExpenseTab = "GASTOS"; }
+  if (state.activeModule === "transactions") { state.activeModule = "accountingFlow"; }
+  if (state.activeModule === "alicuotas") { state.activeModule = "units"; }
   const fin = computeFinancials();
   const { ws, year, yearTx, yearCash, cashOpening, totalCredits, totalDebits, currentBankBalance, yearPayables, totalPayables, cxcRows, totalReceivables } = fin;
   const condoProfile = getLocalCondoProfile();
@@ -1143,54 +1203,59 @@ function renderClientModule() {
     return;
   }
 
-  // 3. UNIDADES Y ALÍCUOTAS
+  // 3. UNIDADES, ALÍCUOTAS Y COBRANZA MENSUAL (UNIFICADO - SIN DOBLE CAPTURA)
   if (state.activeModule === "units") {
     const qUnit = (state.unitSearchQuery || "").trim().toLowerCase();
+    const monthNum = Number(state.reportMonth || 1);
+    const monthName = MONTHS[monthNum - 1] || "ENERO";
+
     const unitRows = state.units.map((u) => {
       const uy = state.unitYears.find((x) => x.unit_id === u.id && Number(x.fiscal_year) === year);
       const paysYear = state.alicuotaPayments.filter((p) => p.unit_id === u.id && Number(p.fiscal_year) === year);
-      const unitCodeClean = String(u.unit_code || "").trim().toUpperCase();
-      const ownerClean = String(u.owner_name || "").trim().toUpperCase();
-      const matchedTxYear = state.transactions.filter((t) => {
-        if (Number(t.fiscal_year) !== year || Number(t.credit || 0) <= 0) return false;
-        const blob = `${t.detail || ""} ${t.concept || ""} ${t.account_label || ""}`.toUpperCase();
-        if (unitCodeClean && (blob.startsWith(unitCodeClean + "_") || blob.includes(unitCodeClean + " ") || blob.includes(unitCodeClean + "_"))) {
-          return true;
-        }
-        return ownerClean && ownerClean.length >= 5 && blob.includes(ownerClean);
-      });
-      const txPaidYear = matchedTxYear.reduce((a, t) => a + Number(t.credit || 0), 0);
-      const paysPaidYear = paysYear.reduce((a, p) => a + Number(p.amount_paid || 0), 0);
-      const totalPaidYear = paysPaidYear > 0 ? paysPaidYear : txPaidYear;
-
-      const byMonthTx = new Map();
-      matchedTxYear.forEach((t) => {
-        const m = Number(String(t.tx_date || "").slice(5, 7)) || 1;
-        byMonthTx.set(m, (byMonthTx.get(m) || 0) + Number(t.credit || 0));
-      });
-      const inferredFromTx = byMonthTx.size ? (Array.from(byMonthTx.values()).reduce((a, b) => a + b, 0) / byMonthTx.size) : 0;
-      const inferredFee = paysYear.length
-        ? Math.max(...paysYear.map((p) => Number(p.amount_due || p.amount_paid || 0)))
-        : inferredFromTx;
-      const monthlyFeeVal = Number(uy?.monthly_fee || 0) > 0 ? Number(uy.monthly_fee) : Number(inferredFee.toFixed(2));
-      const openingCxcVal = Number(uy?.opening_receivable || uy?.monthly_fee_due || 0);
+      const payMonth = paysYear.find((p) => Number(p.month_num) === monthNum);
+      const paidYear = paysYear.reduce((a, p) => a + Number(p.amount_paid || 0), 0);
+      const feeVal = Number(uy?.monthly_fee || 0);
+      const alicuotaPct = Number(uy?.alicuota_percentage || u.alicuota_percentage || 0);
+      const dueMonth = payMonth ? Number(payMonth.amount_due || feeVal) : feeVal;
+      const paidMonth = payMonth ? Number(payMonth.amount_paid || 0) : 0;
+      const pendingMonth = Math.max(0, dueMonth - paidMonth);
       return {
         ...u,
-        monthly_fee: monthlyFeeVal,
-        opening_receivable: openingCxcVal,
-        total_paid_year: totalPaidYear,
-        active: uy ? uy.active : true
+        alicuota_percentage: alicuotaPct,
+        monthly_fee: feeVal,
+        opening_receivable: Number(uy?.opening_receivable || uy?.monthly_fee_due || 0),
+        paid_year: paidYear,
+        due_month: dueMonth,
+        paid_month: paidMonth,
+        pending_month: pendingMonth,
+        status_month: payMonth?.status || (pendingMonth <= 0 && dueMonth > 0 ? "Pagado" : (paidMonth > 0 ? "Abono Parcial" : "Pendiente"))
       };
     }).filter((u) => {
       if (!qUnit) return true;
       return `${u.unit_code} ${u.owner_name} ${u.owner_email || ""}`.toLowerCase().includes(qUnit);
     });
 
+    const totalFeeMonth = unitRows.reduce((a, r) => a + r.due_month, 0);
+    const totalPaidMonth = unitRows.reduce((a, r) => a + r.paid_month, 0);
+    const totalPendMonth = unitRows.reduce((a, r) => a + r.pending_month, 0);
+
     container.innerHTML = `
-      <div class="page-header"><h2>Unidades y Alícuotas · ${year}</h2></div>
+      <div class="page-header">
+        <h2>Unidades, Alícuotas y Cobranza · ${year}</h2>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <select id="aliMonthSel" class="topbar-select" style="color:#0f172a;background:#fff;border-color:#cbd5e1;">
+            ${MONTHS.map((m, i) => `<option value="${i + 1}" ${monthNum === i + 1 ? "selected" : ""}>${m}</option>`).join("")}
+          </select>
+          <span class="exec-chip exec-chip-ok">Recaudado ${monthName}: ${fmtMoney(totalPaidMonth)}</span>
+          <span class="exec-chip exec-chip-warn">Pendiente ${monthName}: ${fmtMoney(totalPendMonth)}</span>
+        </div>
+      </div>
       <div class="panel-box">
+        <h3>Catálogo Maestro de Unidad / Alícuota (base para Ingresos y CxC)</h3>
         <form id="unitForm" class="form-grid">
-          <label>Código Unidad <input type="text" id="unitCode" required placeholder="Ej. 1N o Depto 1002A" /></label>
+          <label>ID Unidad <input type="text" id="unitCode" required placeholder="Ej. 1N o DEP-101" /></label>
+          <label>Alícuota % <input type="number" step="0.0001" id="unitAlicuota" value="0.0000" /></label>
+          <label>ID / RUC Propietario <input type="text" id="unitOwnerId" placeholder="Ej. 1712345678" /></label>
           <label>Copropietario <input type="text" id="unitOwner" required placeholder="Nombre completo" /></label>
           <label>Correo <input type="email" id="unitEmail" placeholder="correo@ejemplo.com" /></label>
           <label>Cuota Mensual ${year} <input type="number" step="0.01" id="unitFee" required value="0.00" /></label>
@@ -1199,33 +1264,67 @@ function renderClientModule() {
         </form>
       </div>
       <div class="panel-box">
+        <h3>Cobro Rápido de Alícuota (${monthName} ${year}) — genera asiento en Ingresos automáticamente</h3>
+        <form id="quickCollectForm" class="form-grid">
+          <label>Unidad
+            <select id="qcUnitId">${state.units.map((u) => `<option value="${u.id}">${u.unit_code} · ${u.owner_name}</option>`).join("")}</select>
+          </label>
+          <label>Pagador (si es inquilino) <input type="text" id="qcPayer" placeholder="Opcional" /></label>
+          <label>Valor Base ($) <input type="number" step="0.01" id="qcBase" value="0.00" required /></label>
+          <label>Descuento Pronto Pago ($) <input type="number" step="0.01" id="qcDesc" value="0.00" /></label>
+          <label>Recargo Mora ($) <input type="number" step="0.01" id="qcMora" value="0.00" /></label>
+          <label>Forma Pago <select id="qcMethod"><option>Transferencia</option><option>Depósito</option><option>Efectivo</option><option>Cheque</option></select></label>
+          <label>Banco Destino <select id="qcBank">${state.chartOfAccounts.filter(a=>a.code.startsWith("1.1.")).map(a=>`<option value="${a.code} ${a.name}">${a.code} ${a.name}</option>`).join("")}</select></label>
+          <label>Nro. Comprobante / Ref. <input type="text" id="qcRef" required placeholder="TRF-001" /></label>
+          <button type="submit" class="btn btn-primary">Cobrar y Asentar en Ingresos</button>
+        </form>
+      </div>
+      <div class="panel-box">
         <div class="exec-toolbar">
-          <input type="search" id="unitSearchInput" class="exec-search-input" placeholder="🔍 Buscar unidad, copropietario o correo..." value="${state.unitSearchQuery || ""}" />
+          <input type="search" id="unitSearchInput" class="exec-search-input" placeholder="🔍 Buscar unidad, propietario o correo..." value="${state.unitSearchQuery || ""}" />
           <button type="button" class="btn btn-primary btn-sm" id="unitSearchBtn">Buscar</button>
-          ${state.unitSearchQuery ? `<button type="button" class="btn btn-dark btn-sm" id="unitClearSearchBtn">Limpiar</button>` : ""}
+          <button type="button" class="btn btn-success btn-sm" id="exportUnitsExcelBtn">⬇ Exportar Matriz (${year})</button>
         </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Unidad</th><th>Copropietario</th><th>Correo</th><th class="num">Alícuota Mensual</th><th class="num">Saldo Inicial CxC</th><th class="num">Pagado ${year}</th><th>Acción</th></tr></thead>
+          <thead><tr><th>Unidad</th><th>Alícuota %</th><th>Propietario</th><th class="num">Cuota Base</th><th class="num">Cobrado ${monthName}</th><th class="num">Pendiente ${monthName}</th><th class="num">Acumulado ${year}</th><th>Acciones</th></tr></thead>
           <tbody>
             ${unitRows.map((u) => `<tr>
               <td><strong>${u.unit_code}</strong></td>
-              <td>${u.owner_name}</td>
-              <td>${u.owner_email || "-"}</td>
-              <td class="num"><strong>${fmtMoney(u.monthly_fee)}</strong></td>
-              <td class="num">${fmtMoney(u.opening_receivable)}</td>
-              <td class="num"><span class="exec-chip ${u.total_paid_year > 0 ? "exec-chip-ok" : ""}">${fmtMoney(u.total_paid_year)}</span></td>
+              <td>${Number(u.alicuota_percentage || 0).toFixed(4)}%</td>
+              <td>${u.owner_name}<br><small style="color:#64748b">${u.owner_email || ""}</small></td>
+              <td class="num">${fmtMoney(u.monthly_fee)}</td>
+              <td class="num" style="color:#15803d;font-weight:700;">${fmtMoney(u.paid_month)}</td>
+              <td class="num" style="color:${u.pending_month > 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(u.pending_month)}</td>
+              <td class="num">${fmtMoney(u.paid_year)}</td>
               <td style="white-space:nowrap;">
-                <button type="button" class="btn btn-primary btn-sm" data-edit-unit="${u.id}" data-fee="${u.monthly_fee}" data-cxc="${u.opening_receivable}" data-owner="${encodeURIComponent(u.owner_name)}" data-email="${encodeURIComponent(u.owner_email || "")}">Editar</button>
+                <button type="button" class="btn btn-primary btn-sm" data-edit-unit="${u.id}" data-fee="${u.monthly_fee}" data-cxc="${u.opening_receivable}" data-ali="${u.alicuota_percentage}">Editar</button>
                 <button type="button" class="btn btn-dark btn-sm" data-del-unit="${u.id}">Eliminar</button>
               </td>
-            </tr>`).join("") || `<tr><td colspan="7">Sin unidades que coincidan con la búsqueda en ${year}.</td></tr>`}
+            </tr>`).join("") || `<tr><td colspan="8">Sin unidades registradas.</td></tr>`}
+            <tr style="background:#f1f5f9;font-weight:700;">
+              <td colspan="3">TOTALES (${monthName} ${year})</td>
+              <td class="num">${fmtMoney(totalFeeMonth)}</td>
+              <td class="num" style="color:#15803d;">${fmtMoney(totalPaidMonth)}</td>
+              <td class="num" style="color:#b91c1c;">${fmtMoney(totalPendMonth)}</td>
+              <td class="num">${fmtMoney(unitRows.reduce((a,r)=>a+r.paid_year,0))}</td>
+              <td></td>
+            </tr>
           </tbody>
         </table></div>
       </div>`;
 
+    document.getElementById("aliMonthSel")?.addEventListener("change", (e) => { state.reportMonth = Number(e.target.value); renderClientModule(); });
+    document.getElementById("exportUnitsExcelBtn")?.addEventListener("click", () => {
+      exportRowsToExcel(`unidades_alicuotas_${year}`, `Unidades_${year}`, unitRows.map((u) => ({
+        Unidad: u.unit_code, Alicuota_Pct: u.alicuota_percentage, Propietario: u.owner_name,
+        Correo: u.owner_email || "", Cuota_Base: u.monthly_fee, Cobrado_Mes: u.paid_month,
+        Pendiente_Mes: u.pending_month, Acumulado_Anio: u.paid_year
+      })));
+    });
     document.getElementById("unitForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const unitCode = document.getElementById("unitCode").value.trim();
+      const alicuotaPct = parseFloat(document.getElementById("unitAlicuota").value || "0");
       const ownerName = document.getElementById("unitOwner").value.trim();
       const ownerEmail = document.getElementById("unitEmail").value.trim();
       const monthlyFee = parseFloat(document.getElementById("unitFee").value || "0");
@@ -1234,69 +1333,410 @@ function renderClientModule() {
       let unit = state.units.find((u) => u.unit_code.toUpperCase() === unitCode.toUpperCase());
       if (!unit) {
         const { data, error } = await sb.from("condo_units").insert({
-          workspace_id: state.activeWorkspaceId,
-          unit_code: unitCode,
-          owner_name: ownerName,
-          owner_email: ownerEmail
+          workspace_id: state.activeWorkspaceId, unit_code: unitCode, owner_name: ownerName, owner_email: ownerEmail
         }).select().single();
         if (error) { alert(error.message); return; }
         unit = data;
       } else {
-        const { error } = await sb.from("condo_units").update({
-          owner_name: ownerName,
-          owner_email: ownerEmail
-        }).eq("id", unit.id).eq("workspace_id", state.activeWorkspaceId);
-        if (error) { alert(error.message); return; }
+        await sb.from("condo_units").update({ owner_name: ownerName, owner_email: ownerEmail }).eq("id", unit.id).eq("workspace_id", state.activeWorkspaceId);
       }
-
       const { error: uyErr } = await sb.from("condo_unit_years").upsert({
-        workspace_id: state.activeWorkspaceId,
-        unit_id: unit.id,
-        fiscal_year: year,
-        monthly_fee: monthlyFee,
-        opening_receivable: openCxc,
-        monthly_fee_due: openCxc,
-        active: true
+        workspace_id: state.activeWorkspaceId, unit_id: unit.id, fiscal_year: year,
+        monthly_fee: monthlyFee, opening_receivable: openCxc, monthly_fee_due: openCxc, active: true
       }, { onConflict: "workspace_id,unit_id,fiscal_year" });
       if (uyErr) { alert(uyErr.message); return; }
-
+      addAuditEntry("GUARDAR_UNIDAD", "condo_units", `${unitCode} · ${ownerName} · Alícuota ${alicuotaPct}%`);
       await loadWorkspaceData();
       renderClientModule();
     });
+    document.getElementById("quickCollectForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const unitId = document.getElementById("qcUnitId").value;
+      const unit = state.units.find((u) => u.id === unitId);
+      if (!unit) return;
+      const base = parseFloat(document.getElementById("qcBase").value || "0");
+      const desc = parseFloat(document.getElementById("qcDesc").value || "0");
+      const mora = parseFloat(document.getElementById("qcMora").value || "0");
+      const totalCobrado = Number((base - desc + mora).toFixed(2));
+      const method = document.getElementById("qcMethod").value;
+      const bankAcc = document.getElementById("qcBank").value;
+      const refNum = document.getElementById("qcRef").value.trim();
+      const payer = document.getElementById("qcPayer").value.trim();
+      const fechaCobro = `${year}-${String(monthNum).padStart(2, "0")}-10`;
 
-    const applyUnitSearch = () => {
-      state.unitSearchQuery = (document.getElementById("unitSearchInput")?.value || "").trim();
+      await sb.from("condo_alicuota_payments").upsert({
+        workspace_id: state.activeWorkspaceId, unit_id: unit.id, fiscal_year: year, month_num: monthNum,
+        amount_due: base > 0 ? base : totalCobrado, amount_paid: totalCobrado,
+        payment_method: method.toLowerCase(), reference_number: refNum, paid_date: fechaCobro,
+        notes: payer ? `Pagador: ${payer}` : "Pago propietario"
+      }, { onConflict: "workspace_id,unit_id,fiscal_year,month_num" });
+
+      const incPayload = {
+        workspace_id: state.activeWorkspaceId, fiscal_year: year, unit_id: unit.id, unit_code: unit.unit_code,
+        alicuota_porcentaje: 0, owner_id_ruc: unit.owner_email || "", owner_name: unit.owner_name,
+        payer_info: payer, periodo_facturado: `${year}-${String(monthNum).padStart(2, "0")}`,
+        tipo_ingreso: "Alícuota Ordinaria", tipo_documento: "Comprobante de Recaudación",
+        numero_documento: refNum, fecha_emision: fechaCobro, fecha_cobro: fechaCobro,
+        cuenta_contable_ingreso: "4.1.01 Alícuotas ordinarias", valor_base: base,
+        descuento_pronto_pago: desc, recargo_mora: mora, valor_iva: 0,
+        total_cobrado: totalCobrado, saldo_pendiente: 0, forma_pago: method,
+        banco_destino: bankAcc, numero_referencia_bancaria: refNum, estado_cobro: "Pagado",
+        glosa: `Alícuota ${monthName} ${year} · ${unit.unit_code}`, created_by: state.user.id
+      };
+      await sb.from("condo_income_entries").insert(incPayload);
+      await sb.from("condo_transactions").insert({
+        workspace_id: state.activeWorkspaceId, created_by: state.user.id, tx_date: fechaCobro,
+        month_label: monthName, fiscal_year: year, category: "INGRESOS",
+        rubric_group: "4.1.01 Alícuotas ordinarias", rubric_sub: "Alícuota Ordinaria",
+        account_label: bankAcc, concept: `ALICUOTA ${monthName} · ${unit.unit_code}`,
+        detail: `${unit.owner_name} · ${method} · Ref ${refNum}`, doc_number: refNum, debit: 0, credit: totalCobrado
+      });
+      addAuditEntry("COBRAR_ALICUOTA", "condo_income_entries", `${unit.unit_code} · ${monthName} · ${fmtMoney(totalCobrado)}`);
+      state.activeModule = "accountingFlow";
+      state.incomeExpenseTab = "INGRESOS";
+      await loadWorkspaceData();
       renderClientModule();
-    };
+    });
+    const applyUnitSearch = () => { state.unitSearchQuery = (document.getElementById("unitSearchInput")?.value || "").trim(); renderClientModule(); };
     document.getElementById("unitSearchBtn")?.addEventListener("click", applyUnitSearch);
-    document.getElementById("unitClearSearchBtn")?.addEventListener("click", () => {
-      state.unitSearchQuery = "";
-      renderClientModule();
-    });
-    document.getElementById("unitSearchInput")?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { e.preventDefault(); applyUnitSearch(); }
-    });
     container.querySelectorAll("[data-edit-unit]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const unitId = btn.dataset.editUnit;
-        const unit = state.units.find((x) => x.id === unitId);
+        const unit = state.units.find((x) => x.id === btn.dataset.editUnit);
         if (!unit) return;
         document.getElementById("unitCode").value = unit.unit_code || "";
-        document.getElementById("unitOwner").value = decodeURIComponent(btn.dataset.owner || "");
-        document.getElementById("unitEmail").value = decodeURIComponent(btn.dataset.email || "");
+        document.getElementById("unitOwner").value = unit.owner_name || "";
+        document.getElementById("unitEmail").value = unit.owner_email || "";
         document.getElementById("unitFee").value = Number(btn.dataset.fee || 0).toFixed(2);
         document.getElementById("unitOpenCxc").value = Number(btn.dataset.cxc || 0).toFixed(2);
-        document.getElementById("unitFee").focus();
+        document.getElementById("unitAlicuota").value = Number(btn.dataset.ali || 0).toFixed(4);
       });
     });
     container.querySelectorAll("[data-del-unit]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        if (!confirm("¿Eliminar esta unidad y sus registros asociados?")) return;
-        const { error } = await sb.from("condo_units").delete().eq("id", btn.dataset.delUnit).eq("workspace_id", state.activeWorkspaceId);
-        if (error) { alert(error.message); return; }
+        if (!confirm("¿Eliminar esta unidad?")) return;
+        await sb.from("condo_units").delete().eq("id", btn.dataset.delUnit).eq("workspace_id", state.activeWorkspaceId);
         await loadWorkspaceData();
         renderClientModule();
       });
+    });
+    return;
+  }
+
+  // 3B. CATÁLOGO DE CUENTAS CONTABLES (PLAN DE CUENTAS + RETENCIONES SRI)
+  if (state.activeModule === "chartOfAccounts") {
+    container.innerHTML = `
+      <div class="page-header"><h2>Catálogo de Cuentas Contables y Retenciones SRI · ${year}</h2></div>
+      <div class="panel-box">
+        <h3>Plan de Cuentas del Condominio</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Código</th><th>Cuenta Contable</th><th>Tipo</th><th>Uso en Registro</th></tr></thead>
+          <tbody>
+            ${state.chartOfAccounts.map((a) => `<tr>
+              <td><strong>${a.code}</strong></td>
+              <td>${a.name}</td>
+              <td><span class="exec-chip">${a.type}</span></td>
+              <td>${a.flow === "INCOME" ? "Solo Ingresos" : a.flow === "EXPENSE" ? "Solo Gastos / Retenciones" : "Ingresos, Gastos y Bancos"}</td>
+            </tr>`).join("")}
+          </tbody>
+        </table></div>
+      </div>
+      <div class="panel-box">
+        <h3>Tabla de Retenciones Configuradas (IR e IVA)</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Impuesto</th><th>Código</th><th>Descripción</th><th>Porcentaje</th></tr></thead>
+          <tbody>
+            ${state.withholdingRates.ir.map((r) => `<tr><td><strong>IR (Fuente)</strong></td><td>${r.code}</td><td>${r.label}</td><td class="num">${(r.rate * 100).toFixed(2)}%</td></tr>`).join("")}
+            ${state.withholdingRates.iva.map((r) => `<tr><td><strong>IVA</strong></td><td>${r.code}</td><td>${r.label}</td><td class="num">${(r.rate * 100).toFixed(0)}%</td></tr>`).join("")}
+          </tbody>
+        </table></div>
+      </div>`;
+    return;
+  }
+
+  // 4. MÓDULO UNIFICADO DE INGRESOS Y GASTOS (DOS PANTALLAS SEPARADAS: INGRESOS | GASTOS)
+  if (state.activeModule === "accountingFlow") {
+    const activeTab = state.incomeExpenseTab === "GASTOS" ? "GASTOS" : "INGRESOS";
+    const incomeAccounts = state.chartOfAccounts.filter((a) => a.type === "INGRESO" || a.code === "2.1.05");
+    const expenseAccounts = state.chartOfAccounts.filter((a) => a.type === "GASTO" || a.code === "2.1.05");
+    const bankAccounts = state.chartOfAccounts.filter((a) => a.code.startsWith("1.1."));
+
+    const dedicatedIncome = (state.incomeEntries || []).filter((r) => Number(r.fiscal_year) === year);
+    const legacyIncome = yearTx.filter((t) => (t.category || "").toUpperCase() === "INGRESOS").map((t) => ({
+      id: t.id, _legacy: true, fiscal_year: year,
+      unit_code: extractUnitCodeFromDetail(t.detail || "", t.concept || "") || "-",
+      owner_name: t.detail || t.concept || "-",
+      periodo_facturado: String(t.tx_date || `${year}-01-01`).slice(0, 7),
+      tipo_ingreso: "Alícuota Ordinaria", tipo_documento: "Comprobante",
+      numero_documento: t.doc_number || "S/N", fecha_emision: t.tx_date, fecha_cobro: t.tx_date,
+      cuenta_contable_ingreso: t.rubric_group || "4.1.01 Alícuotas ordinarias",
+      valor_base: Number(t.credit || 0), descuento_pronto_pago: 0, recargo_mora: 0, valor_iva: 0,
+      total_cobrado: Number(t.credit || 0), saldo_pendiente: 0,
+      forma_pago: "Transferencia", banco_destino: t.account_label || "1.1.02 Banco",
+      estado_cobro: "Pagado", glosa: t.concept || ""
+    }));
+    const allIncome = [...dedicatedIncome, ...legacyIncome];
+
+    const dedicatedExpenses = (state.expenseEntries || []).filter((r) => Number(r.fiscal_year) === year);
+    const legacyExpenses = yearTx.filter((t) => (t.category || "").toUpperCase() === "GASTOS").map((t) => ({
+      id: t.id, _legacy: true, fiscal_year: year,
+      fecha_emision: t.tx_date, fecha_registro_contable: t.tx_date,
+      periodo_presupuestario: String(t.tx_date || `${year}-01-01`).slice(0, 7),
+      tipo_comprobante: "Factura", numero_comprobante: t.doc_number || "S/N",
+      proveedor_id_ruc: "-", nombre_proveedor: t.detail || t.concept || "-",
+      categoria_gasto_condominio: t.rubric_sub || "Administración",
+      cuenta_contable_gasto: t.rubric_group || "5.1.01 Seguridad y guardianía",
+      tipo_fondo_aplicado: t.account_label || "Gasto Corriente (Operativo)",
+      criterio_prorrateo: "Por % Alícuota",
+      subtotal_con_iva: 0, subtotal_tarifa_0: Number(t.debit || 0), valor_iva: 0,
+      valor_retencion_renta: 0, valor_retencion_iva: 0,
+      total_comprobante: Number(t.debit || 0), valor_neto_pagar: Number(t.debit || 0),
+      forma_pago: "Transferencia", banco_origen: "1.1.02 Banco",
+      estado_pago: "Pagado", glosa: t.concept || ""
+    }));
+    const allExpenses = [...dedicatedExpenses, ...legacyExpenses];
+
+    const totalIng = allIncome.reduce((a, r) => a + Number(r.total_cobrado || 0), 0);
+    const totalGas = allExpenses.reduce((a, r) => a + Number(r.total_comprobante || 0), 0);
+    const totalRetIR = allExpenses.reduce((a, r) => a + Number(r.valor_retencion_renta || 0), 0);
+    const totalRetIVA = allExpenses.reduce((a, r) => a + Number(r.valor_retencion_iva || 0), 0);
+
+    container.innerHTML = `
+      <div class="page-header">
+        <h2>Registro Contable Separado · ${year}</h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn ${activeTab === "INGRESOS" ? "btn-success" : "btn-dark"}" id="tabIncomeBtn">💵 Pantalla 1: INGRESOS (${allIncome.length})</button>
+          <button type="button" class="btn ${activeTab === "GASTOS" ? "btn-danger" : "btn-dark"}" id="tabExpenseBtn">🧾 Pantalla 2: GASTOS (${allExpenses.length})</button>
+        </div>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">Total Ingresos ${year}</div><div class="kpi-value" style="color:#15803d;">${fmtMoney(totalIng)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Total Gastos ${year}</div><div class="kpi-value" style="color:#b91c1c;">${fmtMoney(totalGas)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Retenciones IR (SRI)</div><div class="kpi-value">${fmtMoney(totalRetIR)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Retenciones IVA (SRI)</div><div class="kpi-value">${fmtMoney(totalRetIVA)}</div></div>
+      </div>
+
+      ${activeTab === "INGRESOS" ? `
+      <div class="panel-box" style="border-left:5px solid #16a34a;">
+        <h3>Pantalla de Registro de INGRESOS (Alícuotas, Cuotas Extraordinarias y Recaudación)</h3>
+        <form id="incomeCondoForm" class="form-grid">
+          <label>Unidad Inmobiliaria
+            <select id="incUnitSelect">
+              <option value="">-- Seleccionar Unidad --</option>
+              ${state.units.map((u) => `<option value="${u.id}" data-code="${u.unit_code}" data-owner="${u.owner_name || ""}" data-email="${u.owner_email || ""}">${u.unit_code} · ${u.owner_name || ""}</option>`).join("")}
+            </select>
+          </label>
+          <label>Alícuota % <input type="number" step="0.0001" id="incAlicuota" value="0.0000" required /></label>
+          <label>ID Propietario (RUC/Cédula) <input type="text" id="incOwnerId" required /></label>
+          <label>ID Pagador (Inquilino/Tercero) <input type="text" id="incPayer" /></label>
+          <label>Período Facturado <input type="month" id="incPeriod" value="${year}-01" required /></label>
+          <label>Tipo Ingreso
+            <select id="incTipo">
+              <option>Alícuota Ordinaria</option><option>Cuota Extraordinaria</option><option>Fondo de Reserva</option>
+              <option>Uso Área Común</option><option>Multa</option><option>Interés por Mora</option>
+            </select>
+          </label>
+          <label>Tipo Documento
+            <select id="incDocTipo">
+              <option>Comprobante de Recaudación</option><option>Recibo</option><option>Factura</option><option>Nota de Crédito</option>
+            </select>
+          </label>
+          <label>Número Documento <input type="text" id="incDocNum" required /></label>
+          <label>Fecha Emisión <input type="date" id="incFechaEmision" value="${year}-01-10" required /></label>
+          <label>Fecha Cobro <input type="date" id="incFechaCobro" value="${year}-01-10" /></label>
+          <label>Cuenta Contable Ingreso
+            <select id="incCuenta">${incomeAccounts.map(a=>`<option value="${a.code} ${a.name}">${a.code} · ${a.name}</option>`).join("")}</select>
+          </label>
+          <label>Valor Base ($) <input type="number" step="0.01" id="incBase" value="0.00" required /></label>
+          <label>Descuento Pronto Pago ($) <input type="number" step="0.01" id="incDesc" value="0.00" /></label>
+          <label>Recargo Mora ($) <input type="number" step="0.01" id="incMora" value="0.00" /></label>
+          <label>Valor IVA ($) <input type="number" step="0.01" id="incIva" value="0.00" required /></label>
+          <label>Saldo Pendiente ($) <input type="number" step="0.01" id="incSaldoPend" value="0.00" required /></label>
+          <label>Forma Pago <select id="incFormaPago"><option>Transferencia</option><option>Depósito</option><option>Efectivo</option><option>Cheque</option><option>Cruce con proveedor</option></select></label>
+          <label>Banco Destino <select id="incBanco">${bankAccounts.map(a=>`<option value="${a.code} ${a.name}">${a.code} · ${a.name}</option>`).join("")}</select></label>
+          <label>Ref. Bancaria <input type="text" id="incRefBanco" /></label>
+          <label>Comprobante Adjunto (URL) <input type="text" id="incAdjunto" /></label>
+          <label>Estado Cobro <select id="incEstado"><option>Pagado</option><option>Pendiente</option><option>Abono Parcial</option><option>Anulado</option></select></label>
+          <label>Glosa / Observaciones <input type="text" id="incGlosa" required /></label>
+          <button type="submit" class="btn btn-success">Guardar Ingreso</button>
+        </form>
+      </div>
+      <div class="panel-box">
+        <h3>Listado Exclusivo de INGRESOS (${allIncome.length})</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Fecha Cobro</th><th>Unidad / Propietario</th><th>Período</th><th>Tipo / Doc</th><th>Cuenta Contable</th><th>Banco Destino</th><th>Estado</th><th class="num">Total Cobrado</th></tr></thead>
+          <tbody>${allIncome.map((r) => `<tr>
+            <td>${r.fecha_cobro || r.fecha_emision || "-"}</td>
+            <td><strong>${r.unit_code || "-"}</strong> · ${r.owner_name || ""}</td>
+            <td>${r.periodo_facturado || "-"}</td>
+            <td>${r.tipo_ingreso || "-"} · ${r.numero_documento || "-"}</td>
+            <td>${r.cuenta_contable_ingreso || "-"}</td>
+            <td>${r.banco_destino || "-"}</td>
+            <td>${r.estado_cobro || "Pagado"}</td>
+            <td class="num" style="color:#15803d;font-weight:700;">${fmtMoney(r.total_cobrado)}</td>
+          </tr>`).join("") || `<tr><td colspan="8">Sin ingresos registrados.</td></tr>`}</tbody>
+        </table></div>
+      </div>` : `
+      <div class="panel-box" style="border-left:5px solid #dc2626;">
+        <h3>Pantalla de Registro de GASTOS (Mantenimiento, Servicios Básicos, Retenciones IR/IVA)</h3>
+        <form id="expenseCondoForm" class="form-grid">
+          <label>Fecha Emisión <input type="date" id="expFechaEmision" value="${year}-01-15" required /></label>
+          <label>Fecha Registro Contable <input type="date" id="expFechaReg" value="${year}-01-15" required /></label>
+          <label>Período Presupuestario <input type="month" id="expPeriodo" value="${year}-01" required /></label>
+          <label>Tipo Comprobante <select id="expTipoComp"><option>Factura</option><option>Nota de Venta (RIMPE)</option><option>Planilla servicio público</option><option>Liquidación de compra</option><option>Rol de pagos</option></select></label>
+          <label>Número Comprobante <input type="text" id="expNumComp" required placeholder="001-001-000000123" /></label>
+          <label>Autorización SRI (49 dígitos) <input type="text" id="expAuthSri" maxlength="49" /></label>
+          <label>ID Proveedor (RUC/Cédula) <input type="text" id="expProvId" required /></label>
+          <label>Nombre Proveedor <input type="text" id="expProvNombre" required /></label>
+          <label>Categoría Gasto Condominio <select id="expCatCondo"><option>Seguridad/Guardianía</option><option>Limpieza</option><option>Servicios Básicos</option><option>Mantenimiento Ascensores</option><option>Jardinería</option><option>Administración</option><option>Seguros</option></select></label>
+          <label>Cuenta Contable Gasto <select id="expCuenta">${expenseAccounts.map(a=>`<option value="${a.code} ${a.name}">${a.code} · ${a.name}</option>`).join("")}</select></label>
+          <label>Tipo Fondo Aplicado <select id="expFondo"><option>Gasto Corriente (Operativo)</option><option>Fondo de Reserva</option><option>Proyecto Cuota Extraordinaria</option></select></label>
+          <label>Criterio Prorrateo <select id="expProrrateo"><option>Por % Alícuota</option><option>Partes Iguales</option><option>Consumo Individual (medidor)</option><option>No Prorrateable</option></select></label>
+          <label>Bloque / Torre / Etapa <input type="text" id="expBloque" /></label>
+          <label>Subtotal con IVA ($) <input type="number" step="0.01" id="expSubIva" value="0.00" required /></label>
+          <label>Subtotal Tarifa 0 ($) <input type="number" step="0.01" id="expSub0" value="0.00" required /></label>
+          <label>Valor IVA ($) <input type="number" step="0.01" id="expIva" value="0.00" required /></label>
+          <label>Retención IR (SRI) <select id="expRetIrRate">${state.withholdingRates.ir.map(r=>`<option value="${r.rate}">${r.label}</option>`).join("")}</select></label>
+          <label>Retención IVA (SRI) <select id="expRetIvaRate">${state.withholdingRates.iva.map(r=>`<option value="${r.rate}">${r.label}</option>`).join("")}</select></label>
+          <label>Número Retención <input type="text" id="expNumRet" placeholder="001-001-..." /></label>
+          <label>Forma Pago <select id="expFormaPago"><option>Transferencia</option><option>Cheque</option><option>Caja chica</option><option>Débito automático (luz/agua)</option></select></label>
+          <label>Banco Origen <select id="expBanco">${bankAccounts.map(a=>`<option value="${a.code} ${a.name}">${a.code} · ${a.name}</option>`).join("")}</select></label>
+          <label>Ref. Comprobante Pago <input type="text" id="expRefPago" /></label>
+          <label>Estado Pago <select id="expEstado"><option>Pendiente</option><option>Pagado</option><option>Parcial</option><option>Anulado</option></select></label>
+          <label>Aprobado Por <input type="text" id="expAprobado" /></label>
+          <label>Archivo Respaldo (URL) <input type="text" id="expRespaldo" /></label>
+          <label>Glosa / Observaciones <input type="text" id="expGlosa" required /></label>
+          <button type="submit" class="btn btn-danger">Guardar Gasto y Retenciones</button>
+        </form>
+      </div>
+      <div class="panel-box">
+        <h3>Listado Exclusivo de GASTOS (${allExpenses.length})</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Fecha Reg.</th><th>Proveedor</th><th>Comprobante</th><th>Cuenta Contable</th><th class="num">Total</th><th class="num">Ret. IR</th><th class="num">Ret. IVA</th><th class="num">Neto Pagar</th></tr></thead>
+          <tbody>${allExpenses.map((r) => `<tr>
+            <td>${r.fecha_registro_contable || r.fecha_emision || "-"}</td>
+            <td><strong>${r.nombre_proveedor || "-"}</strong> · ${r.proveedor_id_ruc || ""}</td>
+            <td>${r.numero_comprobante || "-"}</td>
+            <td>${r.cuenta_contable_gasto || "-"}</td>
+            <td class="num" style="color:#b91c1c;font-weight:700;">${fmtMoney(r.total_comprobante)}</td>
+            <td class="num">${fmtMoney(r.valor_retencion_renta)}</td>
+            <td class="num">${fmtMoney(r.valor_retencion_iva)}</td>
+            <td class="num"><strong>${fmtMoney(r.valor_neto_pagar)}</strong></td>
+          </tr>`).join("") || `<tr><td colspan="8">Sin gastos registrados.</td></tr>`}</tbody>
+        </table></div>
+      </div>`}`;
+
+    document.getElementById("tabIncomeBtn")?.addEventListener("click", () => { state.incomeExpenseTab = "INGRESOS"; renderClientModule(); });
+    document.getElementById("tabExpenseBtn")?.addEventListener("click", () => { state.incomeExpenseTab = "GASTOS"; renderClientModule(); });
+
+    document.getElementById("incomeCondoForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const sel = document.getElementById("incUnitSelect");
+      const opt = sel?.selectedOptions?.[0];
+      const base = parseFloat(document.getElementById("incBase").value || "0");
+      const desc = parseFloat(document.getElementById("incDesc").value || "0");
+      const mora = parseFloat(document.getElementById("incMora").value || "0");
+      const iva = parseFloat(document.getElementById("incIva").value || "0");
+      const totalCobradoRow = Number((base - desc + mora + iva).toFixed(2));
+      const saldoPendRow = parseFloat(document.getElementById("incSaldoPend").value || "0");
+      const fechaEmision = document.getElementById("incFechaEmision").value;
+      const fechaCobro = document.getElementById("incFechaCobro").value || fechaEmision;
+      const estadoCobro = document.getElementById("incEstado").value;
+      const docNum = document.getElementById("incDocNum").value.trim();
+      const glosa = document.getElementById("incGlosa").value.trim();
+      const cuenta = document.getElementById("incCuenta").value;
+      const banco = document.getElementById("incBanco").value;
+
+      const payload = {
+        workspace_id: state.activeWorkspaceId, fiscal_year: Number(fechaEmision.slice(0, 4)) || year,
+        unit_id: sel?.value || null, unit_code: opt?.dataset?.code || "",
+        alicuota_porcentaje: parseFloat(document.getElementById("incAlicuota").value || "0"),
+        owner_id_ruc: document.getElementById("incOwnerId").value.trim(),
+        owner_name: opt?.dataset?.owner || "", payer_info: document.getElementById("incPayer").value.trim(),
+        periodo_facturado: document.getElementById("incPeriod").value, tipo_ingreso: document.getElementById("incTipo").value,
+        tipo_documento: document.getElementById("incDocTipo").value, numero_documento: docNum,
+        fecha_emision: fechaEmision, fecha_cobro: fechaCobro, cuenta_contable_ingreso: cuenta,
+        valor_base: base, descuento_pronto_pago: desc, recargo_mora: mora, valor_iva: iva,
+        total_cobrado: totalCobradoRow, saldo_pendiente: saldoPendRow,
+        forma_pago: document.getElementById("incFormaPago").value, banco_destino: banco,
+        numero_referencia_bancaria: document.getElementById("incRefBanco").value.trim(),
+        comprobante_adjunto: document.getElementById("incAdjunto").value.trim(),
+        estado_cobro: estadoCobro, glosa, created_by: state.user.id
+      };
+      const { error } = await sb.from("condo_income_entries").insert(payload);
+      if (error) { alert(`Error al guardar ingreso: ${error.message}`); return; }
+      if (estadoCobro !== "Anulado" && totalCobradoRow > 0) {
+        const dt = new Date(`${fechaCobro}T12:00:00`);
+        await sb.from("condo_transactions").insert({
+          workspace_id: state.activeWorkspaceId, created_by: state.user.id, tx_date: fechaCobro,
+          month_label: MONTHS[dt.getMonth()] || "ENERO", fiscal_year: Number(fechaCobro.slice(0, 4)) || year,
+          category: "INGRESOS", rubric_group: cuenta, rubric_sub: payload.tipo_ingreso,
+          account_label: banco, concept: `${payload.unit_code || ""} ${glosa}`.trim(),
+          detail: `${payload.owner_name || payload.owner_id_ruc} · ${payload.forma_pago}`,
+          doc_number: docNum, debit: 0, credit: totalCobradoRow
+        });
+      }
+      addAuditEntry("REGISTRAR_INGRESO", "condo_income_entries", `${docNum} · ${fmtMoney(totalCobradoRow)}`);
+      await loadWorkspaceData();
+      renderClientModule();
+    });
+
+    document.getElementById("expenseCondoForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const subIva = parseFloat(document.getElementById("expSubIva").value || "0");
+      const sub0 = parseFloat(document.getElementById("expSub0").value || "0");
+      const iva = parseFloat(document.getElementById("expIva").value || "0");
+      const irRate = parseFloat(document.getElementById("expRetIrRate").value || "0");
+      const ivaRate = parseFloat(document.getElementById("expRetIvaRate").value || "0");
+      const baseImponible = subIva + sub0;
+      const retRenta = Number((baseImponible * irRate).toFixed(2));
+      const retIva = Number((iva * ivaRate).toFixed(2));
+      const totalComp = Number((baseImponible + iva).toFixed(2));
+      const netoPagar = Number((totalComp - retRenta - retIva).toFixed(2));
+      const fechaEmision = document.getElementById("expFechaEmision").value;
+      const fechaReg = document.getElementById("expFechaReg").value;
+      const estadoPago = document.getElementById("expEstado").value;
+      const numComp = document.getElementById("expNumComp").value.trim();
+      const provNombre = document.getElementById("expProvNombre").value.trim();
+      const glosa = document.getElementById("expGlosa").value.trim();
+      const cuenta = document.getElementById("expCuenta").value;
+      const banco = document.getElementById("expBanco").value;
+
+      const payload = {
+        workspace_id: state.activeWorkspaceId, fiscal_year: Number(fechaReg.slice(0, 4)) || year,
+        fecha_emision: fechaEmision, fecha_registro_contable: fechaReg,
+        periodo_presupuestario: document.getElementById("expPeriodo").value,
+        tipo_comprobante: document.getElementById("expTipoComp").value, numero_comprobante: numComp,
+        autorizacion_sri: document.getElementById("expAuthSri").value.trim(),
+        proveedor_id_ruc: document.getElementById("expProvId").value.trim(), nombre_proveedor: provNombre,
+        categoria_gasto_condominio: document.getElementById("expCatCondo").value,
+        cuenta_contable_gasto: cuenta, tipo_fondo_aplicado: document.getElementById("expFondo").value,
+        criterio_prorrateo: document.getElementById("expProrrateo").value,
+        bloque_torre_etapa: document.getElementById("expBloque").value.trim(),
+        subtotal_con_iva: subIva, subtotal_tarifa_0: sub0, valor_iva: iva,
+        valor_retencion_renta: retRenta, valor_retencion_iva: retIva,
+        numero_retencion: document.getElementById("expNumRet").value.trim(),
+        total_comprobante: totalComp, valor_neto_pagar: netoPagar,
+        forma_pago: document.getElementById("expFormaPago").value, banco_origen: banco,
+        numero_comprobante_pago: document.getElementById("expRefPago").value.trim(),
+        estado_pago: estadoPago, aprobado_por: document.getElementById("expAprobado").value.trim(),
+        archivo_respaldo: document.getElementById("expRespaldo").value.trim(), glosa, created_by: state.user.id
+      };
+      const { error } = await sb.from("condo_expense_entries").insert(payload);
+      if (error) { alert(`Error al guardar gasto: ${error.message}`); return; }
+      if (estadoPago !== "Anulado" && totalComp > 0) {
+        const dt = new Date(`${fechaReg}T12:00:00`);
+        await sb.from("condo_transactions").insert({
+          workspace_id: state.activeWorkspaceId, created_by: state.user.id, tx_date: fechaReg,
+          month_label: MONTHS[dt.getMonth()] || "ENERO", fiscal_year: Number(fechaReg.slice(0, 4)) || year,
+          category: "GASTOS", rubric_group: cuenta, rubric_sub: payload.categoria_gasto_condominio,
+          account_label: payload.tipo_fondo_aplicado, concept: glosa,
+          detail: `${provNombre} · Ret IR ${fmtMoney(retRenta)} · Ret IVA ${fmtMoney(retIva)}`,
+          doc_number: numComp, debit: totalComp, credit: 0
+        });
+      }
+      addAuditEntry("REGISTRAR_GASTO", "condo_expense_entries", `${numComp} · Total ${fmtMoney(totalComp)} · Neto ${fmtMoney(netoPagar)}`);
+      await loadWorkspaceData();
+      renderClientModule();
     });
     return;
   }
