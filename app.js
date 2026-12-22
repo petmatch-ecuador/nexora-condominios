@@ -188,6 +188,10 @@ const state = {
   unitSearchQuery: "",
   aliSearchQuery: "",
   aliExpandedUnitId: null,
+  unitExpandedId: null,
+  cxcExpandedMonth: null,
+  cxcExpandedUnitId: null,
+  cxcViewTab: "MONTHS",
   lastActivityAt: Date.now()
 };
 
@@ -890,27 +894,92 @@ function computeFinancials() {
   const pendingPayables = yearPayables.filter((p) => p.status !== "pagada");
   const totalPayables = pendingPayables.reduce((a, p) => a + Number(p.amount || 0), 0);
 
-  const uyYear = state.unitYears.filter((uy) => Number(uy.fiscal_year) === year && uy.active);
-  const cxcRows = uyYear.map((uy) => {
-    const unit = state.units.find((u) => u.id === uy.unit_id);
-    const fuel = Number(uy.fuel_fee_due || 0);
-    const monthly = Number(uy.monthly_fee_due || uy.opening_receivable || 0);
-    const late = Number(uy.late_fee_due || 0);
-    const total = fuel + monthly + late;
+  const yearPayments = state.alicuotaPayments.filter((p) => Number(p.fiscal_year) === year);
+
+  const cxcRows = state.units.map((u) => {
+    const uy = state.unitYears.find((x) => x.unit_id === u.id && Number(x.fiscal_year) === year);
+    const paysUnit = yearPayments.filter((p) => p.unit_id === u.id);
+    const monthlyFee = Number(uy?.monthly_fee || 0);
+    const annualFee = Number((monthlyFee * 12).toFixed(2));
+    const openingRec = Number(uy?.opening_receivable ?? uy?.monthly_fee_due ?? 0);
+    const fuel = Number(uy?.fuel_fee_due || 0);
+    const late = Number(uy?.late_fee_due || 0);
+    const paidYear = paysUnit.reduce((a, p) => a + Number(p.amount_paid || 0), 0);
+    const totalFacturable = Number((annualFee + openingRec + fuel + late).toFixed(2));
+    const remainingAnnual = Math.max(0, Number((totalFacturable - paidYear).toFixed(2)));
+
+    const monthBreakdown = MONTHS.map((mLabel, idx) => {
+      const mNum = idx + 1;
+      const pm = paysUnit.find((p) => Number(p.month_num) === mNum);
+      const dueM = pm ? Number(pm.amount_due ?? monthlyFee) : monthlyFee;
+      const paidM = pm ? Number(pm.amount_paid || 0) : 0;
+      const pendingM = Math.max(0, Number((dueM - paidM).toFixed(2)));
+      return {
+        month_num: mNum,
+        month_label: mLabel,
+        due: dueM,
+        paid: paidM,
+        pending: pendingM,
+        payer: pm?.notes || "Propietario",
+        ref: pm?.reference_number || "-",
+        paid_date: pm?.paid_date || "-"
+      };
+    });
+
     return {
-      ...uy,
-      unit_code: unit?.unit_code || "",
-      owner_name: unit?.owner_name || "",
-      owner_email: unit?.owner_email || "",
+      unit_id: u.id,
+      unit_code: u.unit_code || "",
+      owner_name: u.owner_name || "",
+      owner_email: u.owner_email || "",
+      tenant_name: u.tenant_name || uy?.tenant_name || "",
+      alicuota_percentage: Number(uy?.alicuota_percentage || u.alicuota_percentage || 0),
+      monthly_fee: monthlyFee,
+      annual_fee: annualFee,
+      opening_receivable: openingRec,
+      paid_year: paidYear,
       fuel,
-      monthly,
+      monthly: remainingAnnual,
       late,
-      total
+      total: remainingAnnual,
+      total_facturable: totalFacturable,
+      monthBreakdown
     };
   });
+
+  const totalAnnualFee = cxcRows.reduce((a, r) => a + r.annual_fee, 0);
+  const totalPaidAlicuotas = cxcRows.reduce((a, r) => a + r.paid_year, 0);
   const totalReceivables = cxcRows.reduce((a, r) => a + r.total, 0);
 
-  return { ws, year, yearTx, closure, yearCash, cashOpening, totalCredits, totalDebits, currentBankBalance, yearPayables, pendingPayables, totalPayables, cxcRows, totalReceivables };
+  const monthlyPortfolio = MONTHS.map((mLabel, idx) => {
+    const mNum = idx + 1;
+    let dueSum = 0, paidSum = 0, pendingSum = 0, unitsPending = 0;
+    const details = cxcRows.map((r) => {
+      const mb = r.monthBreakdown[idx];
+      dueSum += mb.due;
+      paidSum += mb.paid;
+      pendingSum += mb.pending;
+      if (mb.pending > 0) unitsPending++;
+      return {
+        unit_code: r.unit_code,
+        owner_name: r.owner_name,
+        owner_email: r.owner_email,
+        tenant_name: r.tenant_name,
+        due: mb.due,
+        paid: mb.paid,
+        pending: mb.pending,
+        payer: mb.payer,
+        ref: mb.ref,
+        paid_date: mb.paid_date
+      };
+    });
+    return { month_num: mNum, month_label: mLabel, dueSum, paidSum, pendingSum, unitsPending, details };
+  });
+
+  return {
+    ws, year, yearTx, closure, yearCash, cashOpening, totalCredits, totalDebits,
+    currentBankBalance, yearPayables, pendingPayables, totalPayables,
+    cxcRows, totalReceivables, totalAnnualFee, totalPaidAlicuotas, monthlyPortfolio
+  };
 }
 
 function parseCSVRows(text) {
@@ -1203,41 +1272,23 @@ function renderClientModule() {
     return;
   }
 
-  // 3. UNIDADES, ALÍCUOTAS Y COBRANZA MENSUAL (UNIFICADO - SIN DOBLE CAPTURA)
+  // 3. UNIDADES, ALÍCUOTAS Y COBRANZA MENSUAL (CUOTA ANUAL AUTOMÁTICA + DESCUENTO POR MES)
   if (state.activeModule === "units") {
     const qUnit = (state.unitSearchQuery || "").trim().toLowerCase();
     const monthNum = Number(state.reportMonth || 1);
     const monthName = MONTHS[monthNum - 1] || "ENERO";
 
-    const unitRows = state.units.map((u) => {
-      const uy = state.unitYears.find((x) => x.unit_id === u.id && Number(x.fiscal_year) === year);
-      const paysYear = state.alicuotaPayments.filter((p) => p.unit_id === u.id && Number(p.fiscal_year) === year);
-      const payMonth = paysYear.find((p) => Number(p.month_num) === monthNum);
-      const paidYear = paysYear.reduce((a, p) => a + Number(p.amount_paid || 0), 0);
-      const feeVal = Number(uy?.monthly_fee || 0);
-      const alicuotaPct = Number(uy?.alicuota_percentage || u.alicuota_percentage || 0);
-      const dueMonth = payMonth ? Number(payMonth.amount_due || feeVal) : feeVal;
-      const paidMonth = payMonth ? Number(payMonth.amount_paid || 0) : 0;
-      const pendingMonth = Math.max(0, dueMonth - paidMonth);
-      return {
-        ...u,
-        alicuota_percentage: alicuotaPct,
-        monthly_fee: feeVal,
-        opening_receivable: Number(uy?.opening_receivable || uy?.monthly_fee_due || 0),
-        paid_year: paidYear,
-        due_month: dueMonth,
-        paid_month: paidMonth,
-        pending_month: pendingMonth,
-        status_month: payMonth?.status || (pendingMonth <= 0 && dueMonth > 0 ? "Pagado" : (paidMonth > 0 ? "Abono Parcial" : "Pendiente"))
-      };
-    }).filter((u) => {
+    const unitRows = fin.cxcRows.filter((u) => {
       if (!qUnit) return true;
-      return `${u.unit_code} ${u.owner_name} ${u.owner_email || ""}`.toLowerCase().includes(qUnit);
+      return `${u.unit_code} ${u.owner_name} ${u.tenant_name || ""} ${u.owner_email || ""}`.toLowerCase().includes(qUnit);
     });
 
-    const totalFeeMonth = unitRows.reduce((a, r) => a + r.due_month, 0);
-    const totalPaidMonth = unitRows.reduce((a, r) => a + r.paid_month, 0);
-    const totalPendMonth = unitRows.reduce((a, r) => a + r.pending_month, 0);
+    const totalAnnual = unitRows.reduce((a, r) => a + r.annual_fee, 0);
+    const totalPaidYear = unitRows.reduce((a, r) => a + r.paid_year, 0);
+    const totalPendingYear = unitRows.reduce((a, r) => a + r.total, 0);
+    const defaultUnit = state.units[0];
+    const defaultUy = defaultUnit ? state.unitYears.find((x) => x.unit_id === defaultUnit.id && Number(x.fiscal_year) === year) : null;
+    const defaultFee = Number(defaultUy?.monthly_fee || 0).toFixed(2);
 
     container.innerHTML = `
       <div class="page-header">
@@ -1246,79 +1297,144 @@ function renderClientModule() {
           <select id="aliMonthSel" class="topbar-select" style="color:#0f172a;background:#fff;border-color:#cbd5e1;">
             ${MONTHS.map((m, i) => `<option value="${i + 1}" ${monthNum === i + 1 ? "selected" : ""}>${m}</option>`).join("")}
           </select>
-          <span class="exec-chip exec-chip-ok">Recaudado ${monthName}: ${fmtMoney(totalPaidMonth)}</span>
-          <span class="exec-chip exec-chip-warn">Pendiente ${monthName}: ${fmtMoney(totalPendMonth)}</span>
+          <span class="exec-chip">Monto Anual: ${fmtMoney(totalAnnual)}</span>
+          <span class="exec-chip exec-chip-ok">Cobrado Año: ${fmtMoney(totalPaidYear)}</span>
+          <span class="exec-chip exec-chip-warn">Saldo Pendiente: ${fmtMoney(totalPendingYear)}</span>
         </div>
       </div>
+
       <div class="panel-box">
-        <h3>Catálogo Maestro de Unidad / Alícuota (base para Ingresos y CxC)</h3>
+        <h3>1. Definir Unidad, Propietario / Arrendatario y Cuota Mensual (calcula Monto Anual x12)</h3>
         <form id="unitForm" class="form-grid">
           <label>ID Unidad <input type="text" id="unitCode" required placeholder="Ej. 1N o DEP-101" /></label>
           <label>Alícuota % <input type="number" step="0.0001" id="unitAlicuota" value="0.0000" /></label>
-          <label>ID / RUC Propietario <input type="text" id="unitOwnerId" placeholder="Ej. 1712345678" /></label>
-          <label>Copropietario <input type="text" id="unitOwner" required placeholder="Nombre completo" /></label>
+          <label>Propietario <input type="text" id="unitOwner" required placeholder="Nombre del dueño" /></label>
+          <label>Arrendatario / Inquilino <input type="text" id="unitTenant" placeholder="Opcional si está alquilado" /></label>
           <label>Correo <input type="email" id="unitEmail" placeholder="correo@ejemplo.com" /></label>
-          <label>Cuota Mensual ${year} <input type="number" step="0.01" id="unitFee" required value="0.00" /></label>
-          <label>Saldo Inicial CxC <input type="number" step="0.01" id="unitOpenCxc" required value="0.00" /></label>
+          <label>Cuota Mensual ${year} ($) <input type="number" step="0.01" id="unitFee" required value="0.00" /></label>
+          <label>Saldo Inicial Pendiente ($) <input type="number" step="0.01" id="unitOpenCxc" required value="0.00" /></label>
           <button type="submit" class="btn btn-success">Guardar Unidad</button>
         </form>
       </div>
+
       <div class="panel-box">
-        <h3>Cobro Rápido de Alícuota (${monthName} ${year}) — genera asiento en Ingresos automáticamente</h3>
+        <h3>2. Registrar Pago Mensual (${monthName} ${year}) — descuenta del monto anual y pasa a Ingresos y CxC</h3>
         <form id="quickCollectForm" class="form-grid">
           <label>Unidad
-            <select id="qcUnitId">${state.units.map((u) => `<option value="${u.id}">${u.unit_code} · ${u.owner_name}</option>`).join("")}</select>
+            <select id="qcUnitId">
+              ${state.units.map((u) => {
+                const uy = state.unitYears.find((x) => x.unit_id === u.id && Number(x.fiscal_year) === year);
+                const fee = Number(uy?.monthly_fee || 0).toFixed(2);
+                return `<option value="${u.id}" data-fee="${fee}" data-tenant="${u.tenant_name || ""}">${u.unit_code} · ${u.owner_name}</option>`;
+              }).join("")}
+            </select>
           </label>
-          <label>Pagador (si es inquilino) <input type="text" id="qcPayer" placeholder="Opcional" /></label>
-          <label>Valor Base ($) <input type="number" step="0.01" id="qcBase" value="0.00" required /></label>
+          <label>Quién Paga
+            <select id="qcPayerRole">
+              <option value="Propietario">Propietario</option>
+              <option value="Arrendatario">Arrendatario / Inquilino</option>
+            </select>
+          </label>
+          <label>Nombre Pagador <input type="text" id="qcPayer" placeholder="Auto-completa según selección" /></label>
+          <label>Valor Base Mes ($) <input type="number" step="0.01" id="qcBase" value="${defaultFee}" required /></label>
           <label>Descuento Pronto Pago ($) <input type="number" step="0.01" id="qcDesc" value="0.00" /></label>
           <label>Recargo Mora ($) <input type="number" step="0.01" id="qcMora" value="0.00" /></label>
           <label>Forma Pago <select id="qcMethod"><option>Transferencia</option><option>Depósito</option><option>Efectivo</option><option>Cheque</option></select></label>
           <label>Banco Destino <select id="qcBank">${state.chartOfAccounts.filter(a=>a.code.startsWith("1.1.")).map(a=>`<option value="${a.code} ${a.name}">${a.code} ${a.name}</option>`).join("")}</select></label>
           <label>Nro. Comprobante / Ref. <input type="text" id="qcRef" required placeholder="TRF-001" /></label>
-          <button type="submit" class="btn btn-primary">Cobrar y Asentar en Ingresos</button>
+          <button type="submit" class="btn btn-primary">Cobrar y Descontar Anual</button>
         </form>
       </div>
+
       <div class="panel-box">
         <div class="exec-toolbar">
-          <input type="search" id="unitSearchInput" class="exec-search-input" placeholder="🔍 Buscar unidad, propietario o correo..." value="${state.unitSearchQuery || ""}" />
+          <input type="search" id="unitSearchInput" class="exec-search-input" placeholder="🔍 Buscar unidad, propietario, arrendatario o correo..." value="${state.unitSearchQuery || ""}" />
           <button type="button" class="btn btn-primary btn-sm" id="unitSearchBtn">Buscar</button>
-          <button type="button" class="btn btn-success btn-sm" id="exportUnitsExcelBtn">⬇ Exportar Matriz (${year})</button>
+          <button type="button" class="btn btn-success btn-sm" id="exportUnitsExcelBtn">⬇ Exportar (${year})</button>
         </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Unidad</th><th>Alícuota %</th><th>Propietario</th><th class="num">Cuota Base</th><th class="num">Cobrado ${monthName}</th><th class="num">Pendiente ${monthName}</th><th class="num">Acumulado ${year}</th><th>Acciones</th></tr></thead>
+          <thead><tr>
+            <th>Unidad</th><th>Propietario / Arrendatario</th><th class="num">Cuota Mes</th>
+            <th class="num">Monto Anual</th><th class="num">Pagado Año</th><th class="num">Saldo Pendiente</th>
+            <th>Desglose / Acciones</th>
+          </tr></thead>
           <tbody>
-            ${unitRows.map((u) => `<tr>
-              <td><strong>${u.unit_code}</strong></td>
-              <td>${Number(u.alicuota_percentage || 0).toFixed(4)}%</td>
-              <td>${u.owner_name}<br><small style="color:#64748b">${u.owner_email || ""}</small></td>
-              <td class="num">${fmtMoney(u.monthly_fee)}</td>
-              <td class="num" style="color:#15803d;font-weight:700;">${fmtMoney(u.paid_month)}</td>
-              <td class="num" style="color:${u.pending_month > 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(u.pending_month)}</td>
-              <td class="num">${fmtMoney(u.paid_year)}</td>
-              <td style="white-space:nowrap;">
-                <button type="button" class="btn btn-primary btn-sm" data-edit-unit="${u.id}" data-fee="${u.monthly_fee}" data-cxc="${u.opening_receivable}" data-ali="${u.alicuota_percentage}">Editar</button>
-                <button type="button" class="btn btn-dark btn-sm" data-del-unit="${u.id}">Eliminar</button>
-              </td>
-            </tr>`).join("") || `<tr><td colspan="8">Sin unidades registradas.</td></tr>`}
+            ${unitRows.map((u) => {
+              const isOpen = state.unitExpandedId === u.unit_id;
+              return `<tr>
+                <td><strong>${u.unit_code}</strong><br><small style="color:#64748b">${u.alicuota_percentage.toFixed(4)}%</small></td>
+                <td>
+                  <strong>${u.owner_name}</strong>
+                  ${u.tenant_name ? `<br><small style="color:#0369a1;">Arrendatario: ${u.tenant_name}</small>` : ""}
+                  ${u.owner_email ? `<br><small style="color:#64748b">${u.owner_email}</small>` : ""}
+                </td>
+                <td class="num">${fmtMoney(u.monthly_fee)}</td>
+                <td class="num">${fmtMoney(u.annual_fee)}</td>
+                <td class="num" style="color:#15803d;font-weight:700;">${fmtMoney(u.paid_year)}</td>
+                <td class="num" style="color:${u.total > 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(u.total)}</td>
+                <td style="white-space:nowrap;">
+                  <button type="button" class="btn btn-dark btn-sm" data-toggle-unit-detail="${u.unit_id}">${isOpen ? "Ocultar" : "Desglose"}</button>
+                  <button type="button" class="btn btn-primary btn-sm" data-edit-unit="${u.unit_id}">Editar</button>
+                  <button type="button" class="btn btn-dark btn-sm" data-del-unit="${u.unit_id}">Eliminar</button>
+                </td>
+              </tr>${isOpen ? `<tr class="exec-detail-row"><td colspan="7"><div class="exec-detail-box">
+                <strong>Desglose Mensual ${year} · ${u.unit_code} (${u.owner_name})</strong>
+                <div class="table-wrap" style="margin-top:6px;"><table>
+                  <thead><tr><th>Mes</th><th class="num">Cuota</th><th class="num">Pagado</th><th class="num">Pendiente</th><th>Pagador</th><th>Ref.</th></tr></thead>
+                  <tbody>${u.monthBreakdown.map((mb) => `<tr>
+                    <td>${mb.month_label}</td>
+                    <td class="num">${fmtMoney(mb.due)}</td>
+                    <td class="num" style="color:#15803d;">${fmtMoney(mb.paid)}</td>
+                    <td class="num" style="color:${mb.pending > 0 ? "#b91c1c" : "#15803d"};">${fmtMoney(mb.pending)}</td>
+                    <td>${mb.payer}</td>
+                    <td>${mb.ref}</td>
+                  </tr>`).join("")}</tbody>
+                </table></div>
+              </div></td></tr>` : ""}`;
+            }).join("") || `<tr><td colspan="7">Sin unidades registradas.</td></tr>`}
             <tr style="background:#f1f5f9;font-weight:700;">
-              <td colspan="3">TOTALES (${monthName} ${year})</td>
-              <td class="num">${fmtMoney(totalFeeMonth)}</td>
-              <td class="num" style="color:#15803d;">${fmtMoney(totalPaidMonth)}</td>
-              <td class="num" style="color:#b91c1c;">${fmtMoney(totalPendMonth)}</td>
-              <td class="num">${fmtMoney(unitRows.reduce((a,r)=>a+r.paid_year,0))}</td>
+              <td colspan="3">TOTALES ${year}</td>
+              <td class="num">${fmtMoney(totalAnnual)}</td>
+              <td class="num" style="color:#15803d;">${fmtMoney(totalPaidYear)}</td>
+              <td class="num" style="color:#b91c1c;">${fmtMoney(totalPendingYear)}</td>
               <td></td>
             </tr>
           </tbody>
         </table></div>
       </div>`;
 
+    const syncQuickPayerAndFee = () => {
+      const sel = document.getElementById("qcUnitId");
+      const opt = sel?.selectedOptions?.[0];
+      if (!opt) return;
+      const role = document.getElementById("qcPayerRole")?.value || "Propietario";
+      const unitObj = state.units.find((x) => x.id === sel.value);
+      const payerInput = document.getElementById("qcPayer");
+      if (payerInput) {
+        payerInput.value = role === "Arrendatario" ? (opt.dataset.tenant || "") : (unitObj?.owner_name || "");
+      }
+      const baseInput = document.getElementById("qcBase");
+      if (baseInput && Number(opt.dataset.fee || 0) > 0) {
+        baseInput.value = Number(opt.dataset.fee).toFixed(2);
+      }
+    };
+    document.getElementById("qcUnitId")?.addEventListener("change", syncQuickPayerAndFee);
+    document.getElementById("qcPayerRole")?.addEventListener("change", syncQuickPayerAndFee);
+    syncQuickPayerAndFee();
+
     document.getElementById("aliMonthSel")?.addEventListener("change", (e) => { state.reportMonth = Number(e.target.value); renderClientModule(); });
+    container.querySelectorAll("[data-toggle-unit-detail]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.toggleUnitDetail;
+        state.unitExpandedId = state.unitExpandedId === id ? null : id;
+        renderClientModule();
+      });
+    });
     document.getElementById("exportUnitsExcelBtn")?.addEventListener("click", () => {
       exportRowsToExcel(`unidades_alicuotas_${year}`, `Unidades_${year}`, unitRows.map((u) => ({
         Unidad: u.unit_code, Alicuota_Pct: u.alicuota_percentage, Propietario: u.owner_name,
-        Correo: u.owner_email || "", Cuota_Base: u.monthly_fee, Cobrado_Mes: u.paid_month,
-        Pendiente_Mes: u.pending_month, Acumulado_Anio: u.paid_year
+        Arrendatario: u.tenant_name || "", Correo: u.owner_email || "", Cuota_Mensual: u.monthly_fee,
+        Monto_Anual: u.annual_fee, Pagado_Anio: u.paid_year, Saldo_Pendiente_Anual: u.total
       })));
     });
     document.getElementById("unitForm")?.addEventListener("submit", async (e) => {
@@ -1326,6 +1442,7 @@ function renderClientModule() {
       const unitCode = document.getElementById("unitCode").value.trim();
       const alicuotaPct = parseFloat(document.getElementById("unitAlicuota").value || "0");
       const ownerName = document.getElementById("unitOwner").value.trim();
+      const tenantName = document.getElementById("unitTenant").value.trim();
       const ownerEmail = document.getElementById("unitEmail").value.trim();
       const monthlyFee = parseFloat(document.getElementById("unitFee").value || "0");
       const openCxc = parseFloat(document.getElementById("unitOpenCxc").value || "0");
@@ -1340,12 +1457,13 @@ function renderClientModule() {
       } else {
         await sb.from("condo_units").update({ owner_name: ownerName, owner_email: ownerEmail }).eq("id", unit.id).eq("workspace_id", state.activeWorkspaceId);
       }
+      unit.tenant_name = tenantName;
       const { error: uyErr } = await sb.from("condo_unit_years").upsert({
         workspace_id: state.activeWorkspaceId, unit_id: unit.id, fiscal_year: year,
         monthly_fee: monthlyFee, opening_receivable: openCxc, monthly_fee_due: openCxc, active: true
       }, { onConflict: "workspace_id,unit_id,fiscal_year" });
       if (uyErr) { alert(uyErr.message); return; }
-      addAuditEntry("GUARDAR_UNIDAD", "condo_units", `${unitCode} · ${ownerName} · Alícuota ${alicuotaPct}%`);
+      addAuditEntry("GUARDAR_UNIDAD", "condo_units", `${unitCode} · ${ownerName} · Cuota ${fmtMoney(monthlyFee)}/mes`);
       await loadWorkspaceData();
       renderClientModule();
     });
@@ -1361,27 +1479,28 @@ function renderClientModule() {
       const method = document.getElementById("qcMethod").value;
       const bankAcc = document.getElementById("qcBank").value;
       const refNum = document.getElementById("qcRef").value.trim();
-      const payer = document.getElementById("qcPayer").value.trim();
+      const role = document.getElementById("qcPayerRole").value;
+      const payer = document.getElementById("qcPayer").value.trim() || unit.owner_name;
       const fechaCobro = `${year}-${String(monthNum).padStart(2, "0")}-10`;
 
       await sb.from("condo_alicuota_payments").upsert({
         workspace_id: state.activeWorkspaceId, unit_id: unit.id, fiscal_year: year, month_num: monthNum,
         amount_due: base > 0 ? base : totalCobrado, amount_paid: totalCobrado,
         payment_method: method.toLowerCase(), reference_number: refNum, paid_date: fechaCobro,
-        notes: payer ? `Pagador: ${payer}` : "Pago propietario"
+        notes: `${role}: ${payer}`
       }, { onConflict: "workspace_id,unit_id,fiscal_year,month_num" });
 
       const incPayload = {
         workspace_id: state.activeWorkspaceId, fiscal_year: year, unit_id: unit.id, unit_code: unit.unit_code,
         alicuota_porcentaje: 0, owner_id_ruc: unit.owner_email || "", owner_name: unit.owner_name,
-        payer_info: payer, periodo_facturado: `${year}-${String(monthNum).padStart(2, "0")}`,
+        payer_info: `${role}: ${payer}`, periodo_facturado: `${year}-${String(monthNum).padStart(2, "0")}`,
         tipo_ingreso: "Alícuota Ordinaria", tipo_documento: "Comprobante de Recaudación",
         numero_documento: refNum, fecha_emision: fechaCobro, fecha_cobro: fechaCobro,
         cuenta_contable_ingreso: "4.1.01 Alícuotas ordinarias", valor_base: base,
         descuento_pronto_pago: desc, recargo_mora: mora, valor_iva: 0,
         total_cobrado: totalCobrado, saldo_pendiente: 0, forma_pago: method,
         banco_destino: bankAcc, numero_referencia_bancaria: refNum, estado_cobro: "Pagado",
-        glosa: `Alícuota ${monthName} ${year} · ${unit.unit_code}`, created_by: state.user.id
+        glosa: `Alícuota ${monthName} ${year} · ${unit.unit_code} (${role}: ${payer})`, created_by: state.user.id
       };
       await sb.from("condo_income_entries").insert(incPayload);
       await sb.from("condo_transactions").insert({
@@ -1389,11 +1508,9 @@ function renderClientModule() {
         month_label: monthName, fiscal_year: year, category: "INGRESOS",
         rubric_group: "4.1.01 Alícuotas ordinarias", rubric_sub: "Alícuota Ordinaria",
         account_label: bankAcc, concept: `ALICUOTA ${monthName} · ${unit.unit_code}`,
-        detail: `${unit.owner_name} · ${method} · Ref ${refNum}`, doc_number: refNum, debit: 0, credit: totalCobrado
+        detail: `${unit.owner_name} · ${role}: ${payer} · Ref ${refNum}`, doc_number: refNum, debit: 0, credit: totalCobrado
       });
       addAuditEntry("COBRAR_ALICUOTA", "condo_income_entries", `${unit.unit_code} · ${monthName} · ${fmtMoney(totalCobrado)}`);
-      state.activeModule = "accountingFlow";
-      state.incomeExpenseTab = "INGRESOS";
       await loadWorkspaceData();
       renderClientModule();
     });
@@ -1401,14 +1518,15 @@ function renderClientModule() {
     document.getElementById("unitSearchBtn")?.addEventListener("click", applyUnitSearch);
     container.querySelectorAll("[data-edit-unit]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const unit = state.units.find((x) => x.id === btn.dataset.editUnit);
-        if (!unit) return;
-        document.getElementById("unitCode").value = unit.unit_code || "";
-        document.getElementById("unitOwner").value = unit.owner_name || "";
-        document.getElementById("unitEmail").value = unit.owner_email || "";
-        document.getElementById("unitFee").value = Number(btn.dataset.fee || 0).toFixed(2);
-        document.getElementById("unitOpenCxc").value = Number(btn.dataset.cxc || 0).toFixed(2);
-        document.getElementById("unitAlicuota").value = Number(btn.dataset.ali || 0).toFixed(4);
+        const row = fin.cxcRows.find((x) => x.unit_id === btn.dataset.editUnit);
+        if (!row) return;
+        document.getElementById("unitCode").value = row.unit_code || "";
+        document.getElementById("unitAlicuota").value = Number(row.alicuota_percentage || 0).toFixed(4);
+        document.getElementById("unitOwner").value = row.owner_name || "";
+        document.getElementById("unitTenant").value = row.tenant_name || "";
+        document.getElementById("unitEmail").value = row.owner_email || "";
+        document.getElementById("unitFee").value = Number(row.monthly_fee || 0).toFixed(2);
+        document.getElementById("unitOpenCxc").value = Number(row.opening_receivable || 0).toFixed(2);
       });
     });
     container.querySelectorAll("[data-del-unit]").forEach((btn) => {
@@ -2714,35 +2832,125 @@ function renderClientModule() {
     return;
   }
 
-  // 6. CARTERA (CxC)
+  // 6. CARTERA (CxC) — CONSOLIDADO POR MESES Y POR UNIDAD CON DESGLOSE
   if (state.activeModule === "receivables") {
-    const sumFuel = cxcRows.reduce((a, r) => a + r.fuel, 0);
-    const sumMonthly = cxcRows.reduce((a, r) => a + r.monthly, 0);
-    const sumLate = cxcRows.reduce((a, r) => a + r.late, 0);
+    const viewTab = state.cxcViewTab === "UNITS" ? "UNITS" : "MONTHS";
+    const unitsPendingCount = fin.cxcRows.filter((r) => r.total > 0).length;
+
     container.innerHTML = `
-      <div class="page-header"><h2>Cartera por Cobrar (CxC) · ${year}</h2></div>
+      <div class="page-header">
+        <h2>Cartera por Cobrar (CxC) · ${year}</h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn ${viewTab === "MONTHS" ? "btn-primary" : "btn-dark"} btn-sm" id="cxcTabMonths">📅 Consolidado por Meses</button>
+          <button type="button" class="btn ${viewTab === "UNITS" ? "btn-primary" : "btn-dark"} btn-sm" id="cxcTabUnits">🏢 Por Unidad / Propietario</button>
+          <button type="button" class="btn btn-success btn-sm" id="exportCxcExcelBtn">⬇ Exportar CxC (${year})</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">Monto Anual (x12)</div><div class="kpi-value">${fmtMoney(fin.totalAnnualFee)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Cobrado en el Año</div><div class="kpi-value" style="color:#15803d;">${fmtMoney(fin.totalPaidAlicuotas)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Cartera Pendiente (CxC)</div><div class="kpi-value" style="color:#b91c1c;">${fmtMoney(totalReceivables)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Unidades con Saldo</div><div class="kpi-value">${unitsPendingCount} / ${fin.cxcRows.length}</div></div>
+      </div>
+
+      ${viewTab === "MONTHS" ? `
       <div class="panel-box">
+        <h3>Consolidado Mensual de Cartera (${year}) — clic en Desglose para ver unidades</h3>
         <div class="table-wrap"><table>
-          <thead><tr><th>Unidad</th><th>Copropietario</th><th class="num">Cuota Extra Combustible</th><th class="num">Expensa Mensual</th><th class="num">Multas</th><th class="num">Total General</th></tr></thead>
+          <thead><tr><th>Mes</th><th class="num">Cuota Estimada</th><th class="num">Cobrado</th><th class="num">Pendiente</th><th>Unidades Pendientes</th><th>Desglose</th></tr></thead>
           <tbody>
-            ${cxcRows.map((r) => `<tr>
-              <td><strong>${r.unit_code}</strong></td>
-              <td>${r.owner_name}</td>
-              <td class="num">${fmtMoney(r.fuel)}</td>
-              <td class="num">${fmtMoney(r.monthly)}</td>
-              <td class="num">${fmtMoney(r.late)}</td>
-              <td class="num"><strong>${fmtMoney(r.total)}</strong></td>
-            </tr>`).join("") || `<tr><td colspan="6">Sin saldos por cobrar en ${year}.</td></tr>`}
-            <tr>
-              <td colspan="2"><strong>Total general</strong></td>
-              <td class="num"><strong>${fmtMoney(sumFuel)}</strong></td>
-              <td class="num"><strong>${fmtMoney(sumMonthly)}</strong></td>
-              <td class="num"><strong>${fmtMoney(sumLate)}</strong></td>
-              <td class="num"><strong>${fmtMoney(totalReceivables)}</strong></td>
-            </tr>
+            ${fin.monthlyPortfolio.map((mp) => {
+              const isOpen = Number(state.cxcExpandedMonth) === mp.month_num;
+              return `<tr>
+                <td><strong>${mp.month_label}</strong></td>
+                <td class="num">${fmtMoney(mp.dueSum)}</td>
+                <td class="num" style="color:#15803d;font-weight:700;">${fmtMoney(mp.paidSum)}</td>
+                <td class="num" style="color:${mp.pendingSum > 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(mp.pendingSum)}</td>
+                <td>${mp.unitsPending}</td>
+                <td><button type="button" class="btn btn-primary btn-sm" data-toggle-cxc-month="${mp.month_num}">${isOpen ? "Ocultar" : "Desglose"}</button></td>
+              </tr>${isOpen ? `<tr class="exec-detail-row"><td colspan="6"><div class="exec-detail-box">
+                <strong>Desglose de ${mp.month_label} ${year}</strong>
+                <div class="table-wrap" style="margin-top:6px;"><table>
+                  <thead><tr><th>Unidad</th><th>Propietario / Arrendatario</th><th class="num">Cuota</th><th class="num">Cobrado</th><th class="num">Pendiente</th><th>Alerta</th></tr></thead>
+                  <tbody>${mp.details.map((d) => `<tr>
+                    <td><strong>${d.unit_code}</strong></td>
+                    <td>${d.owner_name}${d.tenant_name ? ` <small>(Arrend.: ${d.tenant_name})</small>` : ""}</td>
+                    <td class="num">${fmtMoney(d.due)}</td>
+                    <td class="num" style="color:#15803d;">${fmtMoney(d.paid)}</td>
+                    <td class="num" style="color:${d.pending > 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(d.pending)}</td>
+                    <td>${d.pending > 0 && d.owner_email ? `<button type="button" class="btn btn-dark btn-sm" data-alert-unit="${d.unit_code}" data-alert-email="${d.owner_email}" data-alert-owner="${d.owner_name}" data-alert-due="${d.pending}" data-alert-month="${mp.month_label}">✉ Avisar</button>` : "✓"}</td>
+                  </tr>`).join("")}</tbody>
+                </table></div>
+              </div></td></tr>` : ""}`;
+            }).join("")}
           </tbody>
         </table></div>
-      </div>`;
+      </div>` : `
+      <div class="panel-box">
+        <h3>Desglose Anual por Unidad / Propietario (${year})</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Unidad</th><th>Propietario</th><th class="num">Monto Anual</th><th class="num">Pagado Año</th><th class="num">Saldo Pendiente</th><th>Desglose</th></tr></thead>
+          <tbody>
+            ${fin.cxcRows.map((r) => {
+              const isOpen = state.cxcExpandedUnitId === r.unit_id;
+              return `<tr>
+                <td><strong>${r.unit_code}</strong></td>
+                <td>${r.owner_name}${r.tenant_name ? `<br><small>Arrend.: ${r.tenant_name}</small>` : ""}</td>
+                <td class="num">${fmtMoney(r.annual_fee)}</td>
+                <td class="num" style="color:#15803d;font-weight:700;">${fmtMoney(r.paid_year)}</td>
+                <td class="num" style="color:${r.total > 0 ? "#b91c1c" : "#15803d"};font-weight:700;">${fmtMoney(r.total)}</td>
+                <td><button type="button" class="btn btn-primary btn-sm" data-toggle-cxc-unit="${r.unit_id}">${isOpen ? "Ocultar" : "Desglose"}</button></td>
+              </tr>${isOpen ? `<tr class="exec-detail-row"><td colspan="6"><div class="exec-detail-box">
+                <div class="table-wrap"><table>
+                  <thead><tr><th>Mes</th><th class="num">Cuota</th><th class="num">Pagado</th><th class="num">Pendiente</th><th>Pagador / Ref.</th></tr></thead>
+                  <tbody>${r.monthBreakdown.map((mb) => `<tr>
+                    <td>${mb.month_label}</td>
+                    <td class="num">${fmtMoney(mb.due)}</td>
+                    <td class="num" style="color:#15803d;">${fmtMoney(mb.paid)}</td>
+                    <td class="num" style="color:${mb.pending > 0 ? "#b91c1c" : "#15803d"};">${fmtMoney(mb.pending)}</td>
+                    <td>${mb.payer} · ${mb.ref}</td>
+                  </tr>`).join("")}</tbody>
+                </table></div>
+              </div></td></tr>` : ""}`;
+            }).join("")}
+          </tbody>
+        </table></div>
+      </div>`}`;
+
+    document.getElementById("cxcTabMonths")?.addEventListener("click", () => { state.cxcViewTab = "MONTHS"; renderClientModule(); });
+    document.getElementById("cxcTabUnits")?.addEventListener("click", () => { state.cxcViewTab = "UNITS"; renderClientModule(); });
+    container.querySelectorAll("[data-toggle-cxc-month]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const m = Number(btn.dataset.toggleCxcMonth);
+        state.cxcExpandedMonth = state.cxcExpandedMonth === m ? null : m;
+        renderClientModule();
+      });
+    });
+    container.querySelectorAll("[data-toggle-cxc-unit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.toggleCxcUnit;
+        state.cxcExpandedUnitId = state.cxcExpandedUnitId === id ? null : id;
+        renderClientModule();
+      });
+    });
+    container.querySelectorAll("[data-alert-unit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sendMorosidadEmailAlert({
+          unit_code: btn.dataset.alertUnit,
+          owner_email: btn.dataset.alertEmail,
+          owner_name: btn.dataset.alertOwner,
+          balance_due: Number(btn.dataset.alertDue || 0)
+        }, btn.dataset.alertMonth);
+      });
+    });
+    document.getElementById("exportCxcExcelBtn")?.addEventListener("click", () => {
+      exportRowsToExcel(`cartera_cxc_${year}`, `CxC_${year}`, fin.cxcRows.map((r) => ({
+        Unidad: r.unit_code, Propietario: r.owner_name, Arrendatario: r.tenant_name || "",
+        Cuota_Mensual: r.monthly_fee, Monto_Anual: r.annual_fee, Pagado_Anio: r.paid_year,
+        Saldo_Pendiente_CxC: r.total
+      })));
+    });
     return;
   }
 
