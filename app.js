@@ -1518,11 +1518,13 @@ function renderClientModule() {
       const refNum = document.getElementById("qcRef").value.trim();
       const role = document.getElementById("qcPayerRole").value;
       const payer = document.getElementById("qcPayer").value.trim() || unit.owner_name;
-      const fechaCobro = `${year}-${String(monthNum).padStart(2, "0")}-10`;
+      const hoy = new Date();
+      const fechaCobro = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`;
+      const previo = state.alicuotaPayments.find((p) => p.unit_id === unit.id && Number(p.fiscal_year) === year && Number(p.month_num) === monthNum);
 
-      await sb.from("condo_alicuota_payments").upsert({
+      const r1 = await sb.from("condo_alicuota_payments").upsert({
         workspace_id: state.activeWorkspaceId, unit_id: unit.id, fiscal_year: year, month_num: monthNum,
-        amount_due: base > 0 ? base : totalCobrado, amount_paid: totalCobrado,
+        amount_due: previo ? Number(previo.amount_due) : (base > 0 ? base : totalCobrado), amount_paid: Number((Number(previo?.amount_paid || 0) + totalCobrado).toFixed(2)),
         payment_method: method.toLowerCase(), reference_number: refNum, paid_date: fechaCobro,
         notes: `${role}: ${payer}`
       }, { onConflict: "workspace_id,unit_id,fiscal_year,month_num" });
@@ -1539,14 +1541,17 @@ function renderClientModule() {
         banco_destino: bankAcc, numero_referencia_bancaria: refNum, estado_cobro: "Pagado",
         glosa: `Alícuota ${monthName} ${year} · ${unit.unit_code} (${role}: ${payer})`, created_by: state.user.id
       };
-      await sb.from("condo_income_entries").insert(incPayload);
-      await sb.from("condo_transactions").insert({
+      if (r1.error) { alert(`No se registró el cobro: ${r1.error.message}`); return; }
+      const r2 = await sb.from("condo_income_entries").insert(incPayload);
+      if (r2.error) { alert(`Cobro incompleto (ingresos): ${r2.error.message}`); return; }
+      const r3 = await sb.from("condo_transactions").insert({
         workspace_id: state.activeWorkspaceId, created_by: state.user.id, tx_date: fechaCobro,
         month_label: monthName, fiscal_year: year, category: "INGRESOS",
         rubric_group: "4.1.01 Alícuotas ordinarias", rubric_sub: "Alícuota Ordinaria",
         account_label: bankAcc, concept: `ALICUOTA ${monthName} · ${unit.unit_code}`,
         detail: `${unit.owner_name} · ${role}: ${payer} · Ref ${refNum}`, doc_number: refNum, debit: 0, credit: totalCobrado
       });
+      if (r3.error) { alert(`Cobro incompleto (banco): ${r3.error.message}`); return; }
       addAuditEntry("COBRAR_ALICUOTA", "condo_income_entries", `${unit.unit_code} · ${monthName} · ${fmtMoney(totalCobrado)}`);
       await loadWorkspaceData();
       renderClientModule();
@@ -1898,7 +1903,14 @@ function renderClientModule() {
       };
       const { error } = await sb.from("condo_expense_entries").insert(payload);
       if (error) { alert(`Error al guardar gasto: ${error.message}`); return; }
-      if (estadoPago !== "Anulado" && totalComp > 0) {
+      if (estadoPago === "Pendiente" && totalComp > 0) {
+        const rp = await sb.from("condo_payables").insert({
+          workspace_id: state.activeWorkspaceId, fiscal_year: Number(fechaReg.slice(0, 4)), tx_date: fechaReg,
+          vendor: payload.nombre_proveedor, rubro: payload.cuenta_contable_gasto, invoice_no: payload.numero_comprobante,
+          detail: payload.glosa, amount: totalComp, status: "pendiente"
+        });
+        if (rp.error) alert(`Gasto guardado, pero no la cuenta por pagar: ${rp.error.message}`);
+      } else if (estadoPago !== "Anulado" && totalComp > 0) {
         const dt = new Date(`${fechaReg}T12:00:00`);
         await sb.from("condo_transactions").insert({
           workspace_id: state.activeWorkspaceId, created_by: state.user.id, tx_date: fechaReg,
@@ -2588,7 +2600,14 @@ function renderClientModule() {
       const { error } = await sb.from("condo_expense_entries").insert(payload);
       if (error) { alert(`Error al guardar gasto (verifica migración SQL): ${error.message}`); return; }
 
-      if (estadoPago !== "Anulado" && totalComp > 0) {
+      if (estadoPago === "Pendiente" && totalComp > 0) {
+        const rp = await sb.from("condo_payables").insert({
+          workspace_id: state.activeWorkspaceId, fiscal_year: Number(fechaReg.slice(0, 4)), tx_date: fechaReg,
+          vendor: payload.nombre_proveedor, rubro: payload.cuenta_contable_gasto, invoice_no: payload.numero_comprobante,
+          detail: payload.glosa, amount: totalComp, status: "pendiente"
+        });
+        if (rp.error) alert(`Gasto guardado, pero no la cuenta por pagar: ${rp.error.message}`);
+      } else if (estadoPago !== "Anulado" && totalComp > 0) {
         const dt = new Date(`${fechaReg}T12:00:00`);
         await sb.from("condo_transactions").insert({
           workspace_id: state.activeWorkspaceId,
@@ -3060,6 +3079,17 @@ function renderClientModule() {
 
     container.querySelectorAll("[data-pay-cxp]").forEach((btn) => {
       btn.addEventListener("click", async () => {
+        const p = state.payables.find((x) => String(x.id) === btn.dataset.payCxp);
+        if (!p || btn.disabled) return;
+        btn.disabled = true;
+        const hoy = new Date();
+        const f = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`;
+        const eg = await sb.from("condo_transactions").insert({
+          workspace_id: state.activeWorkspaceId, created_by: state.user.id, tx_date: f, month_label: MONTHS[hoy.getMonth()],
+          fiscal_year: hoy.getFullYear(), category: "GASTOS", rubric_group: p.rubro || "Cuentas por pagar", rubric_sub: "Pago CxP",
+          account_label: "Banco", concept: `PAGO ${p.vendor || ""}`, detail: p.detail || "", doc_number: p.invoice_no || "", debit: Number(p.amount), credit: 0
+        });
+        if (eg.error) { btn.disabled = false; alert(eg.error.message); return; }
         const { error } = await sb.from("condo_payables").update({ status: "pagada" }).eq("id", btn.dataset.payCxp).eq("workspace_id", state.activeWorkspaceId);
         if (error) { alert(error.message); return; }
         await loadWorkspaceData();
