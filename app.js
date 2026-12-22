@@ -3590,9 +3590,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (data?.session?.user) {
       state.user = data.session.user;
       recordUserActivity();
-      if (typeof provisionDemoWorkspaceIfNeeded === "function") {
-        await provisionDemoWorkspaceIfNeeded(condoName);
-      }
       await bootstrapSession();
     }
   } catch (err) {
