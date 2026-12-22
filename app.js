@@ -124,6 +124,8 @@ const state = {
   cashAccounts: [],
   alicuotaPayments: [],
   transactions: [],
+  incomeEntries: [],
+  expenseEntries: [],
   payables: [],
   closures: [],
   adminLicenses: [],
@@ -769,6 +771,17 @@ async function loadWorkspaceData() {
   state.cashAccounts = cash.data || [];
   state.alicuotaPayments = ali.data || [];
   state.transactions = tx.data || [];
+  try {
+    const [incRes, expRes] = await Promise.all([
+      sb.from("condo_income_entries").select("*").eq("workspace_id", wsId).order("fecha_emision", { ascending: false }),
+      sb.from("condo_expense_entries").select("*").eq("workspace_id", wsId).order("fecha_registro_contable", { ascending: false })
+    ]);
+    state.incomeEntries = incRes.error ? [] : (incRes.data || []);
+    state.expenseEntries = expRes.error ? [] : (expRes.data || []);
+  } catch (_) {
+    state.incomeEntries = [];
+    state.expenseEntries = [];
+  }
   state.payables = cxp.data || [];
   state.closures = clo.data || [];
   updateLicenseBanner();
@@ -1472,142 +1485,514 @@ function renderClientModule() {
     return;
   }
 
-  if (state.activeModule === "income" || state.activeModule === "expenses") {
-    const isIncome = state.activeModule === "income";
-    const fixedCat = isIncome ? "INGRESOS" : "GASTOS";
-    const titleTxt = isIncome ? "Ingresos" : "Gastos";
-    const catRows = yearTx.filter((t) => (t.category || "").toUpperCase() === fixedCat);
-    const totalCat = catRows.reduce((a, t) => a + Number(isIncome ? (t.credit || 0) : (t.debit || 0)), 0);
+  // 4B. MÓDULO DEDICADO DE INGRESOS (ALÍCUOTAS, CUOTAS EXTRAORDINARIAS Y RECAUDACIÓN)
+  if (state.activeModule === "income") {
+    const dedicatedRows = (state.incomeEntries || []).filter((r) => Number(r.fiscal_year) === year);
+    const legacyRows = yearTx
+      .filter((t) => (t.category || "").toUpperCase() === "INGRESOS")
+      .map((t) => ({
+        id: t.id,
+        _legacy: true,
+        fiscal_year: Number(t.fiscal_year) || year,
+        unit_code: extractUnitCodeFromDetail(t.detail || "", t.concept || "") || "-",
+        alicuota_porcentaje: 0,
+        owner_name: t.detail || t.concept || "-",
+        payer_info: "",
+        periodo_facturado: String(t.tx_date || `${year}-01-01`).slice(0, 7),
+        tipo_ingreso: "Alícuota Ordinaria",
+        tipo_documento: "Comprobante de Recaudación",
+        numero_documento: t.doc_number || "S/N",
+        fecha_emision: t.tx_date || `${year}-01-01`,
+        fecha_cobro: t.tx_date || `${year}-01-01`,
+        cuenta_contable_ingreso: t.rubric_group || t.account_label || "4.1.01 Alícuotas ordinarias",
+        valor_base: Number(t.credit || 0),
+        descuento_pronto_pago: 0,
+        recargo_mora: 0,
+        valor_iva: 0,
+        total_cobrado: Number(t.credit || 0),
+        saldo_pendiente: 0,
+        forma_pago: t.payment_method || "Transferencia",
+        banco_destino: "Cuenta Corriente Operativa",
+        numero_referencia_bancaria: t.doc_number || "",
+        estado_cobro: "Pagado",
+        glosa: t.concept || t.detail || ""
+      }));
+    const allIncome = [...dedicatedRows, ...legacyRows];
+    const totalCobrado = allIncome.reduce((a, r) => a + Number(r.total_cobrado || 0), 0);
+    const totalPendiente = allIncome.reduce((a, r) => a + Number(r.saldo_pendiente || 0), 0);
 
-    const monthlyCat = MONTHS.map((mName, idx) => {
+    const monthlyIncome = MONTHS.map((mName, idx) => {
       const mNum = idx + 1;
-      const rowsM = catRows.filter((t) => Number(String(t.tx_date || "").slice(5, 7)) === mNum);
-      const sumM = rowsM.reduce((a, t) => a + Number(isIncome ? (t.credit || 0) : (t.debit || 0)), 0);
+      const rowsM = allIncome.filter((r) => Number(String(r.fecha_cobro || r.fecha_emision || "").slice(5, 7)) === mNum);
+      const sumM = rowsM.reduce((a, r) => a + Number(r.total_cobrado || 0), 0);
       return { mNum, mName, count: rowsM.length, sumM, rowsM };
     });
 
     container.innerHTML = `
       <div class="page-header">
-        <h2>${titleTxt} · ${year}</h2>
-        <span class="exec-chip ${isIncome ? "exec-chip-ok" : "exec-chip-warn"}">Total ${titleTxt}: ${fmtMoney(totalCat)}</span>
+        <h2>Módulo de Ingresos · ${year}</h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <span class="exec-chip exec-chip-ok">Total Cobrado: ${fmtMoney(totalCobrado)}</span>
+          <span class="exec-chip exec-chip-warn">Saldo Pendiente: ${fmtMoney(totalPendiente)}</span>
+        </div>
       </div>
       <div class="panel-box">
-        <form id="sepTxForm" class="form-grid">
-          <label>Fecha <input type="date" id="sepTxDate" required value="${year}-01-15" /></label>
-          <label>Rubro <input type="text" id="sepTxRubric" placeholder="${isIncome ? "Ej. 1. Ingresos Ordinarios" : "Ej. 5. Gastos Operativos"}" /></label>
-          <label>Subrubro / Cuenta <input type="text" id="sepTxSub" placeholder="${isIncome ? "Ej. 1.1. Expensa Mensual" : "Ej. 5.1. Limpieza"}" /></label>
-          <label>Concepto <input type="text" id="sepTxConcept" required placeholder="Descripción corta" /></label>
-          <label>Detalle <input type="text" id="sepTxDetail" placeholder="${isIncome ? "Unidad / Copropietario" : "Proveedor / Obs"}" /></label>
-          <label>Nro. Doc <input type="text" id="sepTxDoc" required placeholder="Ej. 001-002-1234" /></label>
-          <label>Monto ($) <input type="number" step="0.01" id="sepTxAmount" required value="0.00" /></label>
-          <button type="submit" class="btn btn-success">Registrar ${isIncome ? "Ingreso" : "Gasto"}</button>
+        <h3>Registrar Ingreso de Condominio</h3>
+        <form id="incomeCondoForm" class="form-grid">
+          <label>Unidad Inmobiliaria
+            <select id="incUnitSelect">
+              <option value="">-- Seleccionar Unidad --</option>
+              ${state.units.map((u) => `<option value="${u.id}" data-code="${u.unit_code}" data-owner="${u.owner_name || ""}" data-email="${u.owner_email || ""}">${u.unit_code} · ${u.owner_name || ""}</option>`).join("")}
+            </select>
+          </label>
+          <label>Alícuota % <input type="number" step="0.0001" id="incAlicuota" value="0.0000" required /></label>
+          <label>ID Propietario (RUC/Cédula) <input type="text" id="incOwnerId" placeholder="Ej. 1712345678" required /></label>
+          <label>ID Pagador (Inquilino/Tercero) <input type="text" id="incPayer" placeholder="Opcional si paga propietario" /></label>
+          <label>Período Facturado (YYYY-MM) <input type="month" id="incPeriod" value="${year}-01" required /></label>
+          <label>Tipo Ingreso
+            <select id="incTipo">
+              <option>Alícuota Ordinaria</option>
+              <option>Cuota Extraordinaria</option>
+              <option>Fondo de Reserva</option>
+              <option>Uso Área Común</option>
+              <option>Multa</option>
+              <option>Interés por Mora</option>
+            </select>
+          </label>
+          <label>Tipo Documento
+            <select id="incDocTipo">
+              <option>Comprobante de Recaudación</option>
+              <option>Recibo</option>
+              <option>Factura</option>
+              <option>Nota de Crédito</option>
+            </select>
+          </label>
+          <label>Número Documento <input type="text" id="incDocNum" required placeholder="Ej. REC-001-00012" /></label>
+          <label>Fecha Emisión <input type="date" id="incFechaEmision" value="${year}-01-10" required /></label>
+          <label>Fecha Cobro <input type="date" id="incFechaCobro" value="${year}-01-10" /></label>
+          <label>Cuenta Contable Ingreso <input type="text" id="incCuenta" value="4.1.01 Alícuotas ordinarias" required /></label>
+          <label>Valor Base ($) <input type="number" step="0.01" id="incBase" value="0.00" required /></label>
+          <label>Descuento Pronto Pago ($) <input type="number" step="0.01" id="incDesc" value="0.00" /></label>
+          <label>Recargo Mora ($) <input type="number" step="0.01" id="incMora" value="0.00" /></label>
+          <label>Valor IVA ($) <input type="number" step="0.01" id="incIva" value="0.00" required /></label>
+          <label>Saldo Pendiente ($) <input type="number" step="0.01" id="incSaldoPend" value="0.00" required /></label>
+          <label>Forma Pago
+            <select id="incFormaPago">
+              <option>Transferencia</option>
+              <option>Depósito</option>
+              <option>Efectivo</option>
+              <option>Cheque</option>
+              <option>Cruce con proveedor</option>
+            </select>
+          </label>
+          <label>Banco Destino <input type="text" id="incBanco" value="Cuenta Corriente Operativa" required /></label>
+          <label>Ref. Bancaria <input type="text" id="incRefBanco" placeholder="Nro. papeleta / TRF" /></label>
+          <label>Comprobante Adjunto (URL) <input type="text" id="incAdjunto" placeholder="https://..." /></label>
+          <label>Estado Cobro
+            <select id="incEstado">
+              <option>Pagado</option>
+              <option>Pendiente</option>
+              <option>Abono Parcial</option>
+              <option>Anulado</option>
+            </select>
+          </label>
+          <label>Glosa / Observaciones <input type="text" id="incGlosa" required placeholder="Detalle para estado de cuenta" /></label>
+          <button type="submit" class="btn btn-success">Guardar Ingreso</button>
         </form>
       </div>
       <div class="panel-box">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
-          <h3 style="margin:0;">Consolidado Mensual de ${titleTxt} (${year}) — clic para desglosar</h3>
-          <button type="button" class="btn btn-success btn-sm" id="exportSepYearBtn" ${catRows.length ? "" : "disabled"}>⬇ Descargar Año ${year} (Excel)</button>
+          <h3 style="margin:0;">Consolidado Mensual de Ingresos (${year}) — clic para desglosar</h3>
+          <button type="button" class="btn btn-success btn-sm" id="exportIncomeYearBtn" ${allIncome.length ? "" : "disabled"}>⬇ Descargar Año ${year} (Excel)</button>
         </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Mes</th><th class="num">Movimientos</th><th class="num">Total ${titleTxt}</th><th>Desglose</th></tr></thead>
+          <thead><tr><th>Mes</th><th class="num">Registros</th><th class="num">Total Cobrado</th><th>Desglose</th></tr></thead>
           <tbody>
-            ${monthlyCat.map((mc) => {
+            ${monthlyIncome.map((mc) => {
               const isOpen = Number(state.txExpandedMonth) === mc.mNum;
-              const detailTableHtml = mc.rowsM.length
-                ? `<div class="table-wrap" style="margin-top:8px;"><table>
-                    <thead><tr><th>Fecha</th><th>Concepto</th><th>Detalle</th><th>Nro. Doc</th><th class="num">Monto</th></tr></thead>
-                    <tbody>
-                      ${mc.rowsM.map((t) => `<tr>
-                        <td style="white-space:nowrap;">${t.tx_date || "-"}</td>
-                        <td><strong>${t.concept || "-"}</strong></td>
-                        <td>${t.detail || "-"}</td>
-                        <td><span class="exec-chip">#${t.doc_number || "S/N"}</span></td>
-                        <td class="num" style="color:${isIncome ? "#15803d" : "#b91c1c"};font-weight:700;">${fmtMoney(isIncome ? t.credit : t.debit)}</td>
-                      </tr>`).join("")}
-                      <tr style="background:#f1f5f9;font-weight:700;">
-                        <td colspan="4">Total ${mc.mName} ${year} (${mc.rowsM.length} movimientos)</td>
-                        <td class="num" style="color:${isIncome ? "#15803d" : "#b91c1c"};">${fmtMoney(mc.sumM)}</td>
-                      </tr>
-                    </tbody>
-                  </table></div>`
-                : `<p style="margin:6px 0 0;color:#64748b;font-size:13px;">Sin ${titleTxt.toLowerCase()} en ${mc.mName} ${year}.</p>`;
               return `<tr>
                 <td><strong>${mc.mName}</strong></td>
                 <td class="num">${mc.count}</td>
-                <td class="num" style="color:${isIncome ? "#15803d" : "#b91c1c"};font-weight:700;">${fmtMoney(mc.sumM)}</td>
+                <td class="num" style="color:#15803d;font-weight:700;">${fmtMoney(mc.sumM)}</td>
                 <td style="white-space:nowrap;">
-                  <button type="button" class="btn btn-primary btn-sm" data-toggle-sep-month="${mc.mNum}">${isOpen ? "Ocultar" : "Desglosar"}</button>
-                  <button type="button" class="btn btn-success btn-sm" data-export-sep-month="${mc.mNum}" ${mc.count ? "" : "disabled"}>⬇ Excel</button>
+                  <button type="button" class="btn btn-primary btn-sm" data-toggle-inc-month="${mc.mNum}">${isOpen ? "Ocultar" : "Desglosar"}</button>
+                  <button type="button" class="btn btn-success btn-sm" data-export-inc-month="${mc.mNum}" ${mc.count ? "" : "disabled"}>⬇ Excel</button>
                 </td>
-              </tr>${isOpen ? `<tr class="exec-detail-row"><td colspan="4"><div class="exec-detail-box"><strong>Desglose de ${titleTxt} · ${mc.mName} ${year}:</strong>${detailTableHtml}</div></td></tr>` : ""}`;
+              </tr>${isOpen ? `<tr class="exec-detail-row"><td colspan="4"><div class="exec-detail-box">
+                <div class="table-wrap"><table>
+                  <thead><tr><th>Fecha Cobro</th><th>Unidad</th><th>Período</th><th>Tipo Ingreso</th><th>Doc</th><th>Cuenta</th><th>Forma/Banco</th><th>Estado</th><th class="num">Total Cobrado</th></tr></thead>
+                  <tbody>${mc.rowsM.map((r) => `<tr>
+                    <td>${r.fecha_cobro || r.fecha_emision}</td>
+                    <td><strong>${r.unit_code || "-"}</strong><br><small>${r.owner_name || ""}</small></td>
+                    <td>${r.periodo_facturado || "-"}</td>
+                    <td>${r.tipo_ingreso || "-"}</td>
+                    <td>${r.numero_documento || "-"}</td>
+                    <td>${r.cuenta_contable_ingreso || "-"}</td>
+                    <td>${r.forma_pago || "-"} · ${r.banco_destino || "-"}</td>
+                    <td>${r.estado_cobro || "Pagado"}</td>
+                    <td class="num" style="color:#15803d;font-weight:700;">${fmtMoney(r.total_cobrado)}</td>
+                  </tr>`).join("") || `<tr><td colspan="9">Sin ingresos en ${mc.mName}.</td></tr>`}</tbody>
+                </table></div>
+              </div></td></tr>` : ""}`;
             }).join("")}
           </tbody>
         </table></div>
       </div>`;
 
-    document.getElementById("exportSepYearBtn")?.addEventListener("click", () => {
-      const rowsExport = catRows.map((t) => ({
-        Fecha: t.tx_date || "",
-        Mes: t.month_label || "",
-        Año: t.fiscal_year || year,
-        Categoría: fixedCat,
-        Rubro: t.rubric_group || t.account_label || "",
-        Concepto: t.concept || "",
-        Detalle: t.detail || "",
-        Nro_Doc: t.doc_number || "",
-        Monto: Number(isIncome ? (t.credit || 0) : (t.debit || 0))
-      }));
-      exportRowsToExcel(`${fixedCat.toLowerCase()}_${year}`, `${titleTxt}_${year}`, rowsExport);
-    });
-    container.querySelectorAll("[data-toggle-sep-month]").forEach((btn) => {
+    container.querySelectorAll("[data-toggle-inc-month]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const m = Number(btn.dataset.toggleSepMonth);
+        const m = Number(btn.dataset.toggleIncMonth);
         state.txExpandedMonth = state.txExpandedMonth === m ? null : m;
         renderClientModule();
       });
     });
-    container.querySelectorAll("[data-export-sep-month]").forEach((btn) => {
+    document.getElementById("exportIncomeYearBtn")?.addEventListener("click", () => {
+      exportRowsToExcel(`ingresos_condominio_${year}`, `Ingresos_${year}`, allIncome);
+    });
+    container.querySelectorAll("[data-export-inc-month]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const m = Number(btn.dataset.exportSepMonth);
-        const mc = monthlyCat.find((x) => x.mNum === m);
-        const rowsExport = (mc?.rowsM || []).map((t) => ({
-          Fecha: t.tx_date || "",
-          Mes: mc?.mLabel || "",
-          Año: t.fiscal_year || year,
-          Categoría: fixedCat,
-          Concepto: t.concept || "",
-          Detalle: t.detail || "",
-          Nro_Doc: t.doc_number || "",
-          Monto: Number(isIncome ? (t.credit || 0) : (t.debit || 0))
-        }));
-        exportRowsToExcel(`${fixedCat.toLowerCase()}_${mc?.mName || m}_${year}`, `${titleTxt}_${m}`, rowsExport);
+        const m = Number(btn.dataset.exportIncMonth);
+        const mc = monthlyIncome.find((x) => x.mNum === m);
+        exportRowsToExcel(`ingresos_${mc?.mName || m}_${year}`, `Ingresos_${m}`, mc?.rowsM || []);
       });
     });
-    document.getElementById("sepTxForm")?.addEventListener("submit", async (e) => {
+    document.getElementById("incomeCondoForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const txDate = document.getElementById("sepTxDate").value;
-      const dt = new Date(`${txDate}T12:00:00`);
-      const amount = parseFloat(document.getElementById("sepTxAmount").value || "0");
-      const docNumber = document.getElementById("sepTxDoc").value.trim();
-      const detailBase = document.getElementById("sepTxDetail").value.trim();
-      if (amount <= 0) { alert("Ingresa un monto mayor a 0."); return; }
-      const { error } = await sb.from("condo_transactions").insert({
+      const sel = document.getElementById("incUnitSelect");
+      const opt = sel?.selectedOptions?.[0];
+      const base = parseFloat(document.getElementById("incBase").value || "0");
+      const desc = parseFloat(document.getElementById("incDesc").value || "0");
+      const mora = parseFloat(document.getElementById("incMora").value || "0");
+      const iva = parseFloat(document.getElementById("incIva").value || "0");
+      const totalCobradoRow = Number((base - desc + mora + iva).toFixed(2));
+      const saldoPendRow = parseFloat(document.getElementById("incSaldoPend").value || "0");
+      const fechaEmision = document.getElementById("incFechaEmision").value;
+      const fechaCobro = document.getElementById("incFechaCobro").value || fechaEmision;
+      const estadoCobro = document.getElementById("incEstado").value;
+      const docNum = document.getElementById("incDocNum").value.trim();
+      const glosa = document.getElementById("incGlosa").value.trim();
+
+      const payload = {
         workspace_id: state.activeWorkspaceId,
-        created_by: state.user.id,
-        tx_date: txDate,
-        month_label: MONTHS[dt.getMonth()] || "ENERO",
-        fiscal_year: Number(txDate.slice(0, 4)) || year,
-        category: fixedCat,
-        rubric_group: document.getElementById("sepTxRubric").value.trim(),
-        rubric_sub: document.getElementById("sepTxSub").value.trim(),
-        account_label: document.getElementById("sepTxSub").value.trim(),
-        concept: document.getElementById("sepTxConcept").value.trim(),
-        detail: docNumber ? `${detailBase} (Doc: ${docNumber})`.trim() : detailBase,
-        doc_number: docNumber,
-        debit: isIncome ? 0 : amount,
-        credit: isIncome ? amount : 0
+        fiscal_year: Number(fechaEmision.slice(0, 4)) || year,
+        unit_id: sel?.value || null,
+        unit_code: opt?.dataset?.code || "",
+        alicuota_porcentaje: parseFloat(document.getElementById("incAlicuota").value || "0"),
+        owner_id_ruc: document.getElementById("incOwnerId").value.trim(),
+        owner_name: opt?.dataset?.owner || "",
+        payer_info: document.getElementById("incPayer").value.trim(),
+        periodo_facturado: document.getElementById("incPeriod").value,
+        tipo_ingreso: document.getElementById("incTipo").value,
+        tipo_documento: document.getElementById("incDocTipo").value,
+        numero_documento: docNum,
+        fecha_emision: fechaEmision,
+        fecha_cobro: fechaCobro,
+        cuenta_contable_ingreso: document.getElementById("incCuenta").value.trim(),
+        valor_base: base,
+        descuento_pronto_pago: desc,
+        recargo_mora: mora,
+        valor_iva: iva,
+        total_cobrado: totalCobradoRow,
+        saldo_pendiente: saldoPendRow,
+        forma_pago: document.getElementById("incFormaPago").value,
+        banco_destino: document.getElementById("incBanco").value.trim(),
+        numero_referencia_bancaria: document.getElementById("incRefBanco").value.trim(),
+        comprobante_adjunto: document.getElementById("incAdjunto").value.trim(),
+        estado_cobro: estadoCobro,
+        glosa,
+        created_by: state.user.id
+      };
+
+      const { error } = await sb.from("condo_income_entries").insert(payload);
+      if (error) { alert(`Error al guardar ingreso (verifica migración SQL): ${error.message}`); return; }
+
+      if (estadoCobro !== "Anulado" && totalCobradoRow > 0) {
+        const dt = new Date(`${fechaCobro}T12:00:00`);
+        await sb.from("condo_transactions").insert({
+          workspace_id: state.activeWorkspaceId,
+          created_by: state.user.id,
+          tx_date: fechaCobro,
+          month_label: MONTHS[dt.getMonth()] || "ENERO",
+          fiscal_year: Number(fechaCobro.slice(0, 4)) || year,
+          category: "INGRESOS",
+          rubric_group: payload.cuenta_contable_ingreso,
+          rubric_sub: payload.tipo_ingreso,
+          account_label: payload.banco_destino,
+          concept: `${payload.unit_code || ""} ${glosa}`.trim(),
+          detail: `${payload.owner_name || payload.owner_id_ruc} · ${payload.forma_pago} · Ref: ${payload.numero_referencia_bancaria || docNum}`,
+          doc_number: docNum,
+          debit: 0,
+          credit: totalCobradoRow
+        });
+      }
+      addAuditEntry("REGISTRAR_INGRESO", "condo_income_entries", `${payload.unit_code || "-"} · ${docNum} · ${fmtMoney(totalCobradoRow)}`);
+      await loadWorkspaceData();
+      renderClientModule();
+    });
+    return;
+  }
+
+  // 4C. MÓDULO DEDICADO DE GASTOS (MANTENIMIENTO, SERVICIOS BÁSICOS Y OPERACIÓN)
+  if (state.activeModule === "expenses") {
+    const dedicatedExp = (state.expenseEntries || []).filter((r) => Number(r.fiscal_year) === year);
+    const legacyExp = yearTx
+      .filter((t) => (t.category || "").toUpperCase() === "GASTOS")
+      .map((t) => ({
+        id: t.id,
+        _legacy: true,
+        fiscal_year: Number(t.fiscal_year) || year,
+        fecha_emision: t.tx_date || `${year}-01-01`,
+        fecha_registro_contable: t.tx_date || `${year}-01-01`,
+        periodo_presupuestario: String(t.tx_date || `${year}-01-01`).slice(0, 7),
+        tipo_comprobante: "Factura",
+        numero_comprobante: t.doc_number || "S/N",
+        autorizacion_sri: "",
+        proveedor_id_ruc: "-",
+        nombre_proveedor: t.detail || t.concept || "-",
+        categoria_gasto_condominio: "Administración",
+        cuenta_contable_gasto: t.rubric_group || t.account_label || "5.1.01 Gastos Operativos",
+        tipo_fondo_aplicado: "Gasto Corriente (Operativo)",
+        criterio_prorrateo: "Por % Alícuota",
+        bloque_torre_etapa: "",
+        subtotal_con_iva: 0,
+        subtotal_tarifa_0: Number(t.debit || 0),
+        valor_iva: 0,
+        valor_retencion_renta: 0,
+        valor_retencion_iva: 0,
+        numero_retencion: "",
+        total_comprobante: Number(t.debit || 0),
+        valor_neto_pagar: Number(t.debit || 0),
+        forma_pago: "Transferencia",
+        banco_origen: "Cuenta Corriente Operativa",
+        estado_pago: "Pagado",
+        aprobado_por: "",
+        glosa: t.concept || t.detail || ""
+      }));
+    const allExpenses = [...dedicatedExp, ...legacyExp];
+    const totalComprobantes = allExpenses.reduce((a, r) => a + Number(r.total_comprobante || 0), 0);
+    const totalNetoPagar = allExpenses.reduce((a, r) => a + Number(r.valor_neto_pagar || 0), 0);
+
+    const monthlyExpenses = MONTHS.map((mName, idx) => {
+      const mNum = idx + 1;
+      const rowsM = allExpenses.filter((r) => Number(String(r.fecha_registro_contable || r.fecha_emision || "").slice(5, 7)) === mNum);
+      const sumM = rowsM.reduce((a, r) => a + Number(r.total_comprobante || 0), 0);
+      return { mNum, mName, count: rowsM.length, sumM, rowsM };
+    });
+
+    container.innerHTML = `
+      <div class="page-header">
+        <h2>Módulo de Gastos · ${year}</h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <span class="exec-chip exec-chip-warn">Total Comprobantes: ${fmtMoney(totalComprobantes)}</span>
+          <span class="exec-chip">Neto a Pagar: ${fmtMoney(totalNetoPagar)}</span>
+        </div>
+      </div>
+      <div class="panel-box">
+        <h3>Registrar Gasto de Condominio</h3>
+        <form id="expenseCondoForm" class="form-grid">
+          <label>Fecha Emisión <input type="date" id="expFechaEmision" value="${year}-01-15" required /></label>
+          <label>Fecha Registro Contable <input type="date" id="expFechaReg" value="${year}-01-15" required /></label>
+          <label>Período Presupuestario <input type="month" id="expPeriodo" value="${year}-01" required /></label>
+          <label>Tipo Comprobante
+            <select id="expTipoComp">
+              <option>Factura</option>
+              <option>Nota de Venta (RIMPE)</option>
+              <option>Planilla servicio público</option>
+              <option>Liquidación de compra</option>
+              <option>Rol de pagos</option>
+            </select>
+          </label>
+          <label>Número Comprobante <input type="text" id="expNumComp" required placeholder="001-001-000000123" /></label>
+          <label>Autorización SRI (49 dígitos) <input type="text" id="expAuthSri" maxlength="49" placeholder="Opcional" /></label>
+          <label>ID Proveedor (RUC/Cédula) <input type="text" id="expProvId" required placeholder="1790000000001" /></label>
+          <label>Nombre Proveedor <input type="text" id="expProvNombre" required placeholder="Razón social / contratista" /></label>
+          <label>Categoría Gasto Condominio
+            <select id="expCatCondo">
+              <option>Seguridad/Guardianía</option>
+              <option>Limpieza</option>
+              <option>Servicios Básicos</option>
+              <option>Mantenimiento Ascensores</option>
+              <option>Jardinería</option>
+              <option>Administración</option>
+              <option>Seguros</option>
+            </select>
+          </label>
+          <label>Cuenta Contable Gasto <input type="text" id="expCuenta" value="5.1.01 Gastos Operativos" required /></label>
+          <label>Tipo Fondo Aplicado
+            <select id="expFondo">
+              <option>Gasto Corriente (Operativo)</option>
+              <option>Fondo de Reserva</option>
+              <option>Proyecto Cuota Extraordinaria</option>
+            </select>
+          </label>
+          <label>Criterio Prorrateo
+            <select id="expProrrateo">
+              <option>Por % Alícuota</option>
+              <option>Partes Iguales</option>
+              <option>Consumo Individual (medidor)</option>
+              <option>No Prorrateable</option>
+            </select>
+          </label>
+          <label>Bloque / Torre / Etapa <input type="text" id="expBloque" placeholder="Opcional" /></label>
+          <label>Subtotal con IVA ($) <input type="number" step="0.01" id="expSubIva" value="0.00" required /></label>
+          <label>Subtotal Tarifa 0 ($) <input type="number" step="0.01" id="expSub0" value="0.00" required /></label>
+          <label>Valor IVA ($) <input type="number" step="0.01" id="expIva" value="0.00" required /></label>
+          <label>Retención Renta ($) <input type="number" step="0.01" id="expRetRenta" value="0.00" /></label>
+          <label>Retención IVA ($) <input type="number" step="0.01" id="expRetIva" value="0.00" /></label>
+          <label>Número Retención <input type="text" id="expNumRet" placeholder="001-001-..." /></label>
+          <label>Forma Pago
+            <select id="expFormaPago">
+              <option>Transferencia</option>
+              <option>Cheque</option>
+              <option>Caja chica</option>
+              <option>Débito automático (luz/agua)</option>
+            </select>
+          </label>
+          <label>Banco Origen <input type="text" id="expBanco" value="Cuenta Corriente Operativa" /></label>
+          <label>Ref. Comprobante Pago <input type="text" id="expRefPago" placeholder="TRF / Cheque" /></label>
+          <label>Estado Pago
+            <select id="expEstado">
+              <option>Pendiente</option>
+              <option>Pagado</option>
+              <option>Parcial</option>
+              <option>Anulado</option>
+            </select>
+          </label>
+          <label>Aprobado Por <input type="text" id="expAprobado" placeholder="Administrador / Presidente" /></label>
+          <label>Archivo Respaldo (URL) <input type="text" id="expRespaldo" placeholder="PDF/XML" /></label>
+          <label>Glosa / Observaciones <input type="text" id="expGlosa" required placeholder="Detalle para informe mensual" /></label>
+          <button type="submit" class="btn btn-success">Guardar Gasto</button>
+        </form>
+      </div>
+      <div class="panel-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+          <h3 style="margin:0;">Consolidado Mensual de Gastos (${year}) — clic para desglosar</h3>
+          <button type="button" class="btn btn-success btn-sm" id="exportExpenseYearBtn" ${allExpenses.length ? "" : "disabled"}>⬇ Descargar Año ${year} (Excel)</button>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Mes</th><th class="num">Comprobantes</th><th class="num">Total Comprobante</th><th>Desglose</th></tr></thead>
+          <tbody>
+            ${monthlyExpenses.map((mc) => {
+              const isOpen = Number(state.txExpandedMonth) === mc.mNum;
+              return `<tr>
+                <td><strong>${mc.mName}</strong></td>
+                <td class="num">${mc.count}</td>
+                <td class="num" style="color:#b91c1c;font-weight:700;">${fmtMoney(mc.sumM)}</td>
+                <td style="white-space:nowrap;">
+                  <button type="button" class="btn btn-primary btn-sm" data-toggle-exp-month="${mc.mNum}">${isOpen ? "Ocultar" : "Desglosar"}</button>
+                  <button type="button" class="btn btn-success btn-sm" data-export-exp-month="${mc.mNum}" ${mc.count ? "" : "disabled"}>⬇ Excel</button>
+                </td>
+              </tr>${isOpen ? `<tr class="exec-detail-row"><td colspan="4"><div class="exec-detail-box">
+                <div class="table-wrap"><table>
+                  <thead><tr><th>Fecha Reg.</th><th>Proveedor</th><th>Comprobante</th><th>Categoría</th><th>Fondo</th><th>Prorrateo</th><th>Estado</th><th class="num">Total</th><th class="num">Neto Pagar</th></tr></thead>
+                  <tbody>${mc.rowsM.map((r) => `<tr>
+                    <td>${r.fecha_registro_contable || r.fecha_emision}</td>
+                    <td><strong>${r.nombre_proveedor || "-"}</strong><br><small>${r.proveedor_id_ruc || ""}</small></td>
+                    <td>${r.tipo_comprobante || ""} · ${r.numero_comprobante || "-"}</td>
+                    <td>${r.categoria_gasto_condominio || "-"}</td>
+                    <td>${r.tipo_fondo_aplicado || "-"}</td>
+                    <td>${r.criterio_prorrateo || "-"}</td>
+                    <td>${r.estado_pago || "Pendiente"}</td>
+                    <td class="num" style="color:#b91c1c;font-weight:700;">${fmtMoney(r.total_comprobante)}</td>
+                    <td class="num">${fmtMoney(r.valor_neto_pagar)}</td>
+                  </tr>`).join("") || `<tr><td colspan="9">Sin gastos en ${mc.mName}.</td></tr>`}</tbody>
+                </table></div>
+              </div></td></tr>` : ""}`;
+            }).join("")}
+          </tbody>
+        </table></div>
+      </div>`;
+
+    container.querySelectorAll("[data-toggle-exp-month]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const m = Number(btn.dataset.toggleExpMonth);
+        state.txExpandedMonth = state.txExpandedMonth === m ? null : m;
+        renderClientModule();
       });
-      if (error) { alert(error.message); return; }
+    });
+    document.getElementById("exportExpenseYearBtn")?.addEventListener("click", () => {
+      exportRowsToExcel(`gastos_condominio_${year}`, `Gastos_${year}`, allExpenses);
+    });
+    container.querySelectorAll("[data-export-exp-month]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const m = Number(btn.dataset.exportExpMonth);
+        const mc = monthlyExpenses.find((x) => x.mNum === m);
+        exportRowsToExcel(`gastos_${mc?.mName || m}_${year}`, `Gastos_${m}`, mc?.rowsM || []);
+      });
+    });
+    document.getElementById("expenseCondoForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const subIva = parseFloat(document.getElementById("expSubIva").value || "0");
+      const sub0 = parseFloat(document.getElementById("expSub0").value || "0");
+      const iva = parseFloat(document.getElementById("expIva").value || "0");
+      const retRenta = parseFloat(document.getElementById("expRetRenta").value || "0");
+      const retIva = parseFloat(document.getElementById("expRetIva").value || "0");
+      const totalComp = Number((subIva + sub0 + iva).toFixed(2));
+      const netoPagar = Number((totalComp - retRenta - retIva).toFixed(2));
+      const fechaEmision = document.getElementById("expFechaEmision").value;
+      const fechaReg = document.getElementById("expFechaReg").value;
+      const estadoPago = document.getElementById("expEstado").value;
+      const numComp = document.getElementById("expNumComp").value.trim();
+      const provNombre = document.getElementById("expProvNombre").value.trim();
+      const glosa = document.getElementById("expGlosa").value.trim();
+
+      const payload = {
+        workspace_id: state.activeWorkspaceId,
+        fiscal_year: Number(fechaReg.slice(0, 4)) || year,
+        fecha_emision: fechaEmision,
+        fecha_registro_contable: fechaReg,
+        periodo_presupuestario: document.getElementById("expPeriodo").value,
+        tipo_comprobante: document.getElementById("expTipoComp").value,
+        numero_comprobante: numComp,
+        autorizacion_sri: document.getElementById("expAuthSri").value.trim(),
+        proveedor_id_ruc: document.getElementById("expProvId").value.trim(),
+        nombre_proveedor: provNombre,
+        categoria_gasto_condominio: document.getElementById("expCatCondo").value,
+        cuenta_contable_gasto: document.getElementById("expCuenta").value.trim(),
+        tipo_fondo_aplicado: document.getElementById("expFondo").value,
+        criterio_prorrateo: document.getElementById("expProrrateo").value,
+        bloque_torre_etapa: document.getElementById("expBloque").value.trim(),
+        subtotal_con_iva: subIva,
+        subtotal_tarifa_0: sub0,
+        valor_iva: iva,
+        valor_retencion_renta: retRenta,
+        valor_retencion_iva: retIva,
+        numero_retencion: document.getElementById("expNumRet").value.trim(),
+        total_comprobante: totalComp,
+        valor_neto_pagar: netoPagar,
+        forma_pago: document.getElementById("expFormaPago").value,
+        banco_origen: document.getElementById("expBanco").value.trim(),
+        numero_comprobante_pago: document.getElementById("expRefPago").value.trim(),
+        estado_pago: estadoPago,
+        aprobado_por: document.getElementById("expAprobado").value.trim(),
+        archivo_respaldo: document.getElementById("expRespaldo").value.trim(),
+        glosa,
+        created_by: state.user.id
+      };
+
+      const { error } = await sb.from("condo_expense_entries").insert(payload);
+      if (error) { alert(`Error al guardar gasto (verifica migración SQL): ${error.message}`); return; }
+
+      if (estadoPago !== "Anulado" && totalComp > 0) {
+        const dt = new Date(`${fechaReg}T12:00:00`);
+        await sb.from("condo_transactions").insert({
+          workspace_id: state.activeWorkspaceId,
+          created_by: state.user.id,
+          tx_date: fechaReg,
+          month_label: MONTHS[dt.getMonth()] || "ENERO",
+          fiscal_year: Number(fechaReg.slice(0, 4)) || year,
+          category: "GASTOS",
+          rubric_group: payload.cuenta_contable_gasto,
+          rubric_sub: payload.categoria_gasto_condominio,
+          account_label: payload.tipo_fondo_aplicado,
+          concept: glosa,
+          detail: `${provNombre} (${payload.proveedor_id_ruc}) · ${payload.tipo_comprobante} ${numComp}`,
+          doc_number: numComp,
+          debit: totalComp,
+          credit: 0
+        });
+      }
+      addAuditEntry("REGISTRAR_GASTO", "condo_expense_entries", `${provNombre} · ${numComp} · ${fmtMoney(totalComp)}`);
       await loadWorkspaceData();
       renderClientModule();
     });
