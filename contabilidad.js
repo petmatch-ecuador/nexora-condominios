@@ -9,8 +9,10 @@
     const months = f.year < now.getFullYear() ? 12 : f.year === now.getFullYear() ? now.getMonth() + 1 : 0;
     let cxc = 0, ant = 0, prior = 0;
     f.cxcRows.forEach((u) => {
-      const p = r2(u.total_facturable - u.annual_fee);
-      const net = r2(p + u.monthly_fee * months - u.paid_year);
+      // solo el saldo anterior es patrimonio inicial; los cargos extra del año son ingreso del año
+      const p = r2(u.opening_receivable);
+      const extra = r2(u.total_facturable - u.annual_fee - p);
+      const net = r2(p + extra + u.monthly_fee * months - u.paid_year);
       prior += p;
       if (net > 0) cxc += net; else ant -= net;
     });
