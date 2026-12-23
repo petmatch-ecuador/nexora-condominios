@@ -63,6 +63,17 @@
       const [mes, anio, correo] = c.querySelectorAll("button"), sel = c.querySelector("select");
       mes.onclick = () => aprobar(mes, l, 30, PLANES[sel.value].m);
       anio.onclick = () => aprobar(anio, l, 365, PLANES[sel.value].a);
+      if (e === "pendiente") {
+        const demo = document.createElement("button");
+        demo.textContent = "Activar demo 3 días";
+        demo.onclick = async () => {
+          demo.disabled = true;
+          const { data, error } = await sb.from("condo_licenses").update({ status: "demo", plan_code: "demo_3d", amount_usd: 0, expires_at: new Date(Date.now() + 3 * DIA).toISOString() }).eq("workspace_id", l.workspace_id).select();
+          if (error || !data?.length) { demo.disabled = false; return alert("No se activó: " + (error?.message || "sin permiso.")); }
+          await loadAdminLicenses(); pintar();
+        };
+        correo.before(demo);
+      }
       sel.onchange = () => [[mes, "Mensual (+30d)"], [anio, "Anual (+365d)"]].forEach(([b, t]) => { delete b.dataset.ok; b.textContent = `${verbo} ${t}`; });
       correo.onclick = () => { location.href = `mailto:${encodeURIComponent(l.owner_email)}?subject=${encodeURIComponent("Licencia Nexora Condominios")}&body=${encodeURIComponent(`Condominio: ${l.workspace_name}\nPlan: ${l.plan_code}\nVence: ${String(l.expires_at || "").slice(0, 10)}`)}`; };
       lista.appendChild(c);

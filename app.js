@@ -729,11 +729,11 @@ async function provisionDemoWorkspaceIfNeeded(condoName = "") {
       .single();
     if (wsErr || !ws) return;
 
-    const expiresAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+    const expiresAt = new Date().toISOString(); // la demo la activa el administrador
     await sb.from("condo_licenses").insert({
       workspace_id: ws.id,
       plan_code: "demo_3d",
-      status: "demo",
+      status: "pendiente",
       expires_at: expiresAt,
       amount_usd: 0
     });
@@ -799,9 +799,9 @@ async function bootstrapSession() {
         return;
       }
       if (ws) {
-        const expiresAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+        const expiresAt = new Date().toISOString(); // la demo la activa el administrador
         await sb.from("condo_licenses").insert({
-          workspace_id: ws.id, plan_code: "demo_3d", status: "demo", expires_at: expiresAt, amount_usd: 0
+          workspace_id: ws.id, plan_code: "demo_3d", status: "pendiente", expires_at: expiresAt, amount_usd: 0
         });
         await bootstrapSession();
       }
@@ -984,13 +984,25 @@ function computeFinancials() {
   };
 }
 
+function splitCSVLine(line, sep) {
+  const out = [""]; let q = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '"' && q && line[i + 1] === '"') { out[out.length - 1] += '"'; i++; }
+    else if (c === '"' && (q || !out[out.length - 1].trim())) q = !q;
+    else if (c === sep && !q) out.push("");
+    else out[out.length - 1] += c;
+  }
+  return out;
+}
+
 function parseCSVRows(text) {
   const sep = text.includes(";") && !text.includes(",") ? ";" : ",";
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length < 2) return [];
-  const headers = lines[0].split(sep).map((h) => h.trim().toUpperCase());
+  const headers = splitCSVLine(lines[0], sep).map((h) => h.trim().toUpperCase());
   return lines.slice(1).map((line, idx) => {
-    const cells = line.split(sep).map((c) => c.trim());
+    const cells = splitCSVLine(line, sep).map((c) => c.trim());
     const obj = { _line: idx + 2 };
     headers.forEach((h, i) => { obj[h] = cells[i] ?? ""; });
     return obj;
