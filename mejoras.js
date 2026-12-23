@@ -27,6 +27,7 @@
       TITULOS.forEach(([a, b]) => { if (a.test(n.nodeValue)) n.nodeValue = n.nodeValue.replace(a, b); });
     }));
     aprobaciones(root);
+    claridad(root);
     // barras animadas: tamaño relativo al mayor indicador
     const cards = [...root.querySelectorAll(".kpi-card")].filter((c) => !c.dataset.nx);
     const val = (c) => Math.abs(parseFloat((c.querySelector(".kpi-value")?.textContent || "").replace(/[^0-9.\-]/g, "")) || 0);
@@ -75,6 +76,45 @@
       });
       tit.after(bar);
     }
+  }
+
+  // Títulos claros y columna de saldo anterior
+  const NOMBRES = { "Cuota Mes": "Cuota mensual", "Monto Anual": "Cuotas del año", "Monto Anual (x12)": "Cuotas del año", "Pagado Año": "Cobrado en el año", "Saldo Pendiente": "Deuda total", "Cuota": "Cuota del mes", "Cuota Estimada": "Cuota del mes", "Pagado": "Cobrado en el mes", "Pendiente": "Por cobrar", "Ref.": "Comprobante", "Cartera Pendiente (CxC)": "Total por cobrar", "Desglose / Acciones": "Detalle y acciones" };
+  const MENU = [["Resumen y KPIs", "Panel Financiero"], ["Cajas y Reservas", "Caja, Bancos y Reservas"], ["Cartera (CxC)", "Cuentas por Cobrar"], ["Ingresos y Gastos", "Ingresos y Egresos"], ["Catálogo de Cuentas", "Plan de Cuentas"], ["Cuadre de Banco", "Conciliación Bancaria"], ["Balance y Reportes", "Estados Financieros"], ["Importar Matrices", "Importar desde Excel"], ["Auditoría", "Bitácora de Cambios"]];
+  function claridad(root) {
+    document.querySelectorAll("#clientNav .nav-item, #moduleContent h2, #moduleContent h3").forEach((e) => e.childNodes.forEach((n) => {
+      if (n.nodeType !== 3) return;
+      const par = MENU.find(([a]) => n.nodeValue.includes(a));
+      if (par) n.nodeValue = n.nodeValue.replace(par[0], par[1]);
+    }));
+    root.querySelectorAll("table").forEach((t) => {
+      const h = t.rows[0], i = h ? [...h.cells].findIndex((c) => c.textContent.trim() === "Monto Anual") : -1;
+      if (i < 0 || t.dataset.ant) return;
+      t.dataset.ant = 1;
+      const filas = computeFinancials().cxcRows;
+      const th = document.createElement("th");
+      th.className = "num"; th.textContent = "Saldo anterior";
+      h.insertBefore(th, h.cells[i]);
+      [...t.tBodies[0].rows].forEach((r) => {
+        if (r.cells.length === 1) return void (r.cells[0].colSpan += 1);
+        const u = filas.find((x) => x.unit_code === r.cells[0].textContent.trim());
+        const c = r.insertCell(i);
+        c.className = "num"; c.textContent = u ? money(u.opening_receivable) : "—";
+      });
+    });
+    root.querySelectorAll("th,.kpi-label").forEach((e) => {
+      const n = NOMBRES[e.textContent.trim()];
+      if (n) e.textContent = n;
+    });
+    root.querySelectorAll("h2,h3,h4,button").forEach((e) => e.childNodes.forEach((n) => {
+      if (n.nodeType !== 3) return;
+      const v = n.nodeValue
+        .replace(/^\s*2\.\s*Registrar Pago Mensual \((.*?)\).*$/, "2. Registrar cobro · $1")
+        .replace("Cobrar y Descontar Anual", "Registrar cobro")
+        .replace("Cartera por Cobrar (CxC)", "Cuentas por Cobrar a Condóminos")
+        .replace("Desglose Mensual", "Detalle mes a mes");
+      if (v !== n.nodeValue) n.nodeValue = v;
+    }));
   }
 
   // Aprobación de licencias (solo panel de administrador; la base también lo exige por RLS)
