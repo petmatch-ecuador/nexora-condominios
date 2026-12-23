@@ -699,7 +699,7 @@ function renderAccountHeaderBanner() {
 function updateLicenseBanner() {
   const badge = document.getElementById("licenseBadge");
   if (state.activeLicense && badge) {
-    badge.textContent = `Plan: ${state.activeLicense.plan_code} (${state.activeLicense.status})`;
+    badge.textContent = state.activeLicense.status === "active" ? "Plan activo" : state.activeLicense.status === "demo" ? "Demo 3 días" : "Pendiente de activación";
   }
   if (!state.isSuperAdmin && state.activeWorkspaceId) {
     renderAccountHeaderBanner();
@@ -891,6 +891,8 @@ function computeFinancials() {
   const totalCredits = yearTx.reduce((a, t) => a + Number(t.credit || 0), 0);
   const totalDebits = yearTx.reduce((a, t) => a + Number(t.debit || 0), 0);
   const currentBankBalance = cashOpening + totalCredits - totalDebits;
+  // con una sola caja/banco, todos los movimientos pertenecen a ella
+  if (yearCash.length === 1) yearCash[0] = { ...yearCash[0], current_balance: Number(currentBankBalance.toFixed(2)) };
 
   const yearPayables = state.payables.filter((p) => Number(p.fiscal_year) === year);
   const pendingPayables = yearPayables.filter((p) => p.status !== "pagada");
@@ -916,7 +918,7 @@ function computeFinancials() {
       const dueM = pm ? Number(pm.amount_due ?? monthlyFee) : monthlyFee;
       const paidM = pm ? Number(pm.amount_paid || 0) : 0;
       const pendingM = Math.max(0, Number((dueM - paidM).toFixed(2)));
-      return {
+  return {
         month_num: mNum,
         month_label: mLabel,
         due: dueM,
