@@ -8,7 +8,8 @@
 #nxBox{position:fixed;inset:0;z-index:99998;overflow:auto;background:#fff;color:#111;padding:24px}#nxBox td{color:#111;padding:4px;border-bottom:1px solid #ddd}#nxBox table{width:100%;max-width:760px}
 #nxBtn{position:fixed;right:16px;bottom:72px;z-index:9999;padding:12px 18px;border:0;border-radius:24px;background:#1e3a8a;color:#fff;cursor:pointer}
 @media print{body:has(#nxBox)>*:not(#nxBox){display:none!important}#nxBox{position:static}#nxBox .np{display:none}}`;
-  css.textContent += `#nxBtn,#balancesBtn{display:none!important}
+  css.textContent += `#clientNav [data-module="reconciliation"]{display:none!important}
+#nxBtn,#balancesBtn{display:none!important}
 .nx-rep{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}.nx-rep button{padding:12px 18px;border:0;border-radius:8px;background:#1e3a8a;color:#fff;font-weight:600;cursor:pointer}
 .nx-tabla td,.nx-tabla th{white-space:nowrap;padding:8px 12px}.nx-mes td{background:#e8eef7;border-top:2px solid #fff;font-size:15px}.nx-mes small{color:#64748b;font-weight:400;margin-left:8px}
 .nx-tabla tr.nx-sub>*{background:#1e3a8a;color:#fff;font-size:12px;text-align:left}.nx-tabla tr.nx-oculta{display:none}
@@ -28,6 +29,7 @@
     }));
     aprobaciones(root);
     claridad(root);
+    ordenar(root);
     // barras animadas: tamaño relativo al mayor indicador
     const cards = [...root.querySelectorAll(".kpi-card")].filter((c) => !c.dataset.nx);
     const val = (c) => Math.abs(parseFloat((c.querySelector(".kpi-value")?.textContent || "").replace(/[^0-9.\-]/g, "")) || 0);
@@ -115,6 +117,35 @@
         .replace("Desglose Mensual", "Detalle mes a mes");
       if (v !== n.nodeValue) n.nodeValue = v;
     }));
+  }
+
+  function ordenar(root) {
+    const titulo = root.querySelector("h2")?.textContent || "";
+    // el saldo inicial se digita solo el primer año; los demás vienen del cierre
+    if (state.activeModule === "cashAccounts" && !root.dataset.x && state.closures.some((c) => Number(c.fiscal_year) === Number(state.fiscalYear) - 1 && c.is_closed)) {
+      const campo = root.querySelector("input[type=number]");
+      const panel = campo?.closest("form") || campo?.closest(".panel-box");
+      if (panel && !panel.dataset.nxc) {
+        panel.dataset.nxc = 1;
+        panel.style.display = "none";
+        panel.insertAdjacentHTML("afterend", `<p>Los saldos iniciales de ${Number(state.fiscalYear)} provienen del cierre de ${state.fiscalYear - 1}.</p>`);
+      }
+    }
+    const h = root.querySelector("h2");
+    if (h && state.activeModule === "payables" && !root.querySelector(".nx-nota")) h.insertAdjacentHTML("afterend", `<p class="nx-nota">Facturas y pagos que el condominio debe a proveedores y empleados. Lo que deben propietarios o inquilinos está en Cuentas por Cobrar.</p>`);
+    // conciliación bancaria integrada en el panel
+    if (state.activeModule === "dashboard" && titulo && !root.querySelector(".nx-conc")) {
+      const caja = document.createElement("div");
+      caja.className = "panel-box nx-conc";
+      caja.innerHTML = `<h3>Conciliación bancaria</h3><label>Saldo según extracto ($) <input type="number" step="0.01"></label> <p></p>`;
+      caja.querySelector("input").oninput = (e) => {
+        const libros = computeFinancials().currentBankBalance, p = caja.querySelector("p");
+        if (e.target.value === "") return void (p.textContent = "");
+        const d = Math.round((Number(e.target.value) - libros) * 100) / 100;
+        p.textContent = `Saldo en libros ${money(libros)} · Diferencia ${money(d)} ${d === 0 ? "✅ Cuadrado" : "⚠️ Revisar"}`;
+      };
+      root.appendChild(caja);
+    }
   }
 
   // Aprobación de licencias (solo panel de administrador; la base también lo exige por RLS)
