@@ -28,14 +28,20 @@
     const { data, error } = await sb.from("nx_colaboradores").select("email").eq("workspace_id", ws);
     if (error) return void (box.innerHTML = "<p>Para activar el segundo usuario ejecuta equipo_y_auditoria.sql en Supabase.</p>");
     const dueno = state.workspaces.find((w) => w.id === ws)?.owner_id === state.user.id;
-    box.innerHTML = `<h3>Personas con acceso</h3>${data.map((c) => `<p>${esc(c.email)} ${dueno ? `<button type="button" data-q="${esc(c.email)}">Quitar</button>` : ""}</p>`).join("") || "<p>Solo el propietario.</p>"}
-      ${dueno ? '<input type="email" placeholder="correo de la otra persona"> <button type="button" class="btn btn-success">Autorizar</button><p>La persona debe crear su cuenta con ese mismo correo.</p>' : ""}`;
+    const personas = data.filter((c) => !(dueno && c.email === state.user.email.toLowerCase()));
+    box.innerHTML = `<h3>Personas con acceso (${personas.length} de 3)</h3>${personas.map((c) => `<p>${esc(c.email)} ${dueno ? `<button type="button" data-q="${esc(c.email)}">Quitar</button>` : ""}</p>`).join("") || "<p>Solo el propietario.</p>"}
+      ${!dueno ? "" : personas.length >= 3 ? "<p>Llegaste al máximo de 3 personas. Quita una para autorizar otra.</p>" : '<input type="email" placeholder="correo de la otra persona"> <button type="button" class="btn btn-success">Autorizar</button><p>Recibirá un enlace en ese correo para crear su contraseña.</p>'}`;
     const fin = (r) => (r.error ? alert(r.error.message) : equipo(box));
     box.querySelectorAll("[data-q]").forEach((b) => (b.onclick = async () => fin(await sb.from("nx_colaboradores").delete().eq("workspace_id", ws).eq("email", b.dataset.q))));
     const add = box.querySelector(".btn-success");
     if (add) add.onclick = async () => {
       const email = box.querySelector("input").value.trim().toLowerCase();
-      if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fin(await sb.from("nx_colaboradores").insert({ workspace_id: ws, email }));
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return alert("Escribe un correo válido.");
+      if (email === state.user.email.toLowerCase()) return alert("Ese es tu propio correo; ya tienes acceso.");
+      add.disabled = true;
+      const r = await sb.from("nx_colaboradores").insert({ workspace_id: ws, email });
+      if (!r.error) await window.nxEnviar?.(email);
+      fin(r);
     };
   }
 
