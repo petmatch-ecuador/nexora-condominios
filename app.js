@@ -93,15 +93,44 @@ const GENERAL_ACCOUNTANT_EMAILS = ["nexoraec@yahoo.com", "nexoraecpruebas@yahoo.
 const ACCOUNTING_APPROVAL_STORAGE_PREFIX = "nexora_tx_approvals_";
 const WHATSAPP_PHONE = "593999140028";
 const INACTIVITY_LIMIT_MS = 60 * 60 * 1000;
-const FISCAL_YEARS = [2021, 2022, 2023, 2024, 2025, 2026, 2027];
+const FISCAL_YEARS = Array.from({ length: new Date().getFullYear() + 2 - 2021 }, (_, i) => 2021 + i);
 const MONTHS = ["ENERO","FEBRERO","MARZO","ABRIL","MAYO","JUNIO","JULIO","AGOSTO","SEPTIEMBRE","OCTUBRE","NOVIEMBRE","DICIEMBRE"];
+
+// Todo texto que llega de la base se muestra como texto, nunca como código de la página
+function textoSeguro(v) {
+  if (typeof v === "string") return v.replace(/</g, "\u2039").replace(/>/g, "\u203a").replace(/"/g, "\u201d");
+  if (Array.isArray(v)) return v.map(textoSeguro);
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, textoSeguro(x)]));
+  return v;
+}
+async function fetchSeguro(url, opciones) {
+  const r = await fetch(url, opciones);
+  if (!String(url?.url || url).includes("/rest/v1/") || !(r.headers.get("content-type") || "").includes("json")) return r;
+  const cuerpo = await r.clone().text();
+  if (!cuerpo) return r;
+  const h = new Headers(r.headers);
+  h.delete("content-length");
+  return new Response(JSON.stringify(textoSeguro(JSON.parse(cuerpo))), { status: r.status, statusText: r.statusText, headers: h });
+}
+
+// La base entrega máximo 1000 filas por consulta: se piden todas por partes
+async function todasLasFilas(consulta) {
+  const filas = [];
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await consulta().order("id").range(i, i + 999);
+    if (error) return { data: null, error };
+    filas.push(...data);
+    if (data.length < 1000) return { data: filas, error: null };
+  }
+}
 
 let sb = null;
 window.sb = null;
 try {
   if (window.supabase && typeof window.supabase.createClient === "function") {
     sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      auth: { persistSession: true, autoRefreshToken: true, storage: window.localStorage }
+      auth: { persistSession: true, autoRefreshToken: true, storage: window.localStorage },
+      global: { fetch: fetchSeguro }
     });
     window.sb = sb;
   }
@@ -116,7 +145,7 @@ const state = {
   activeWorkspaceId: null,
   activeLicense: null,
   activeModule: "dashboard",
-  fiscalYear: 2021,
+  fiscalYear: new Date().getFullYear(),
   reportMonth: 3, // 1..12 o 0 = Anual
   accounts: [],
   units: [],
@@ -771,6 +800,7 @@ async function bootstrapSession() {
   sel.onchange = async () => {
     state.activeWorkspaceId = sel.value;
     await loadWorkspaceData();
+    abrirUltimoAnio();
     renderClientModule();
   };
   if (!state.activeWorkspaceId) {
@@ -809,7 +839,15 @@ async function bootstrapSession() {
     return;
   }
   await loadWorkspaceData();
+  abrirUltimoAnio();
   renderClientModule();
+}
+
+function abrirUltimoAnio() {
+  const anios = state.transactions.map((t) => Number(t.fiscal_year)).filter(Boolean);
+  state.fiscalYear = anios.length ? Math.max(...anios) : new Date().getFullYear();
+  syncGlobalYearSelect();
+  updateLicenseBanner();
 }
 
 async function loadWorkspaceData() {
@@ -818,14 +856,16 @@ async function loadWorkspaceData() {
   if (!wsId) return;
   const [lic, units, uy, cash, ali, tx, cxp, clo] = await Promise.all([
     sb.from("condo_licenses").select("*").eq("workspace_id", wsId).maybeSingle(),
-    sb.from("condo_units").select("*").eq("workspace_id", wsId).order("unit_code"),
-    sb.from("condo_unit_years").select("*").eq("workspace_id", wsId),
+    todasLasFilas(() => sb.from("condo_units").select("*").eq("workspace_id", wsId).order("unit_code")),
+    todasLasFilas(() => sb.from("condo_unit_years").select("*").eq("workspace_id", wsId)),
     sb.from("condo_cash_accounts").select("*").eq("workspace_id", wsId).order("name"),
-    sb.from("condo_alicuota_payments").select("*").eq("workspace_id", wsId),
-    sb.from("condo_transactions").select("*").eq("workspace_id", wsId).order("tx_date", { ascending: false }),
-    sb.from("condo_payables").select("*").eq("workspace_id", wsId).order("tx_date", { ascending: false }),
+    todasLasFilas(() => sb.from("condo_alicuota_payments").select("*").eq("workspace_id", wsId)),
+    todasLasFilas(() => sb.from("condo_transactions").select("*").eq("workspace_id", wsId).order("tx_date", { ascending: false })),
+    todasLasFilas(() => sb.from("condo_payables").select("*").eq("workspace_id", wsId).order("tx_date", { ascending: false })),
     sb.from("condo_fiscal_closures").select("*").eq("workspace_id", wsId).order("fiscal_year")
   ]);
+  const fallo = [units, uy, cash, ali, tx, cxp].find((r) => r.error);
+  if (fallo) alert(`No se pudo cargar toda la información (${fallo.error.message}). No registres nada y recarga la página.`);
   state.activeLicense = lic.data || null;
   state.accounts = [];
   state.units = units.data || [];
@@ -835,8 +875,8 @@ async function loadWorkspaceData() {
   state.transactions = tx.data || [];
   try {
     const [incRes, expRes] = await Promise.all([
-      sb.from("condo_income_entries").select("*").eq("workspace_id", wsId).order("fecha_emision", { ascending: false }),
-      sb.from("condo_expense_entries").select("*").eq("workspace_id", wsId).order("fecha_registro_contable", { ascending: false })
+      todasLasFilas(() => sb.from("condo_income_entries").select("*").eq("workspace_id", wsId).order("fecha_emision", { ascending: false })),
+      todasLasFilas(() => sb.from("condo_expense_entries").select("*").eq("workspace_id", wsId).order("fecha_registro_contable", { ascending: false }))
     ]);
     state.incomeEntries = incRes.error ? [] : (incRes.data || []);
     state.expenseEntries = expRes.error ? [] : (expRes.data || []);
@@ -850,6 +890,8 @@ async function loadWorkspaceData() {
 }
 
 function getLocalCondoProfile() {
+  const ws = state.workspaces.find((w) => w.id === state.activeWorkspaceId);
+  if (ws?.perfil) return ws.perfil;
   try {
     const raw = window.localStorage.getItem(getScopedStorageKey("profile"));
     return raw ? JSON.parse(raw) : {};
@@ -1607,8 +1649,13 @@ function renderClientModule() {
     });
     container.querySelectorAll("[data-del-unit]").forEach((btn) => {
       btn.addEventListener("click", async () => {
+        if (state.alicuotaPayments.some((p) => p.unit_id === btn.dataset.delUnit)) {
+          alert("Esta unidad tiene cobros registrados y no se puede eliminar, para no perder el historial.");
+          return;
+        }
         if (!confirm("¿Eliminar esta unidad?")) return;
-        await sb.from("condo_units").delete().eq("id", btn.dataset.delUnit).eq("workspace_id", state.activeWorkspaceId);
+        const { error } = await sb.from("condo_units").delete().eq("id", btn.dataset.delUnit).eq("workspace_id", state.activeWorkspaceId);
+        if (error) { alert(error.message); return; }
         await loadWorkspaceData();
         renderClientModule();
       });
@@ -1655,7 +1702,19 @@ function renderClientModule() {
     const bankAccounts = state.chartOfAccounts.filter((a) => a.code.startsWith("1.1."));
 
     const dedicatedIncome = (state.incomeEntries || []).filter((r) => Number(r.fiscal_year) === year);
-    const legacyIncome = yearTx.filter((t) => (t.category || "").toUpperCase() === "INGRESOS").map((t) => ({
+    // cada registro crea además un movimiento de banco: ese movimiento no se vuelve a sumar
+    const sinRepetidos = (lista, registros, num, total) => {
+      const libres = new Map();
+      const clave = (doc, v) => `${String(doc || "").trim()}|${Number(v || 0).toFixed(2)}`;
+      registros.forEach((r) => { const k = clave(r[num], r[total]); libres.set(k, (libres.get(k) || 0) + 1); });
+      return lista.filter((t) => {
+        const k = clave(t.doc_number, Number(t.credit || 0) || t.debit);
+        if (!libres.get(k)) return true;
+        libres.set(k, libres.get(k) - 1);
+        return false;
+      });
+    };
+    const legacyIncome = sinRepetidos(yearTx.filter((t) => (t.category || "").toUpperCase() === "INGRESOS"), dedicatedIncome, "numero_documento", "total_cobrado").map((t) => ({
       id: t.id, _legacy: true, fiscal_year: year,
       unit_code: extractUnitCodeFromDetail(t.detail || "", t.concept || "") || "-",
       owner_name: t.detail || t.concept || "-",
@@ -1671,7 +1730,7 @@ function renderClientModule() {
     const allIncome = [...dedicatedIncome, ...legacyIncome];
 
     const dedicatedExpenses = (state.expenseEntries || []).filter((r) => Number(r.fiscal_year) === year);
-    const legacyExpenses = yearTx.filter((t) => (t.category || "").toUpperCase() === "GASTOS").map((t) => ({
+    const legacyExpenses = sinRepetidos(yearTx.filter((t) => (t.category || "").toUpperCase() === "GASTOS"), dedicatedExpenses, "numero_comprobante", "total_comprobante").map((t) => ({
       id: t.id, _legacy: true, fiscal_year: year,
       fecha_emision: t.tx_date, fecha_registro_contable: t.tx_date,
       periodo_presupuestario: String(t.tx_date || `${year}-01-01`).slice(0, 7),
@@ -1869,6 +1928,20 @@ function renderClientModule() {
           doc_number: docNum, debit: 0, credit: totalCobradoRow
         });
       }
+      if (estadoCobro !== "Anulado" && totalCobradoRow > 0 && payload.unit_id && payload.tipo_ingreso === "Alícuota Ordinaria") {
+        const [anio, mes] = String(payload.periodo_facturado || "").split("-").map(Number);
+        if (anio && mes) {
+          const previo = state.alicuotaPayments.find((p) => p.unit_id === payload.unit_id && Number(p.fiscal_year) === anio && Number(p.month_num) === mes);
+          const cuota = state.unitYears.find((x) => x.unit_id === payload.unit_id && Number(x.fiscal_year) === anio)?.monthly_fee;
+          const rp = await sb.from("condo_alicuota_payments").upsert({
+            workspace_id: state.activeWorkspaceId, unit_id: payload.unit_id, fiscal_year: anio, month_num: mes,
+            amount_due: Number(previo?.amount_due ?? cuota ?? totalCobradoRow),
+            amount_paid: Number((Number(previo?.amount_paid || 0) + totalCobradoRow).toFixed(2)),
+            reference_number: docNum, paid_date: fechaCobro, notes: "Registrado en Ingresos"
+          }, { onConflict: "workspace_id,unit_id,fiscal_year,month_num" });
+          if (rp.error) alert(`Ingreso guardado, pero no se rebajó la deuda: ${rp.error.message}`);
+        }
+      }
       addAuditEntry("REGISTRAR_INGRESO", "condo_income_entries", `${docNum} · ${fmtMoney(totalCobradoRow)}`);
       await loadWorkspaceData();
       renderClientModule();
@@ -1939,6 +2012,7 @@ function renderClientModule() {
       await loadWorkspaceData();
       renderClientModule();
     });
+    panelAnular(container, yearTx);
     return;
   }
 
@@ -3066,7 +3140,7 @@ function renderClientModule() {
             ${yearPayables.map((p) => `<tr>
               <td>${p.tx_date}</td><td><strong>${p.vendor}</strong></td><td>${p.rubro}</td><td>${p.invoice_no || "-"}</td><td>${p.detail || "-"}</td>
               <td>${p.status}</td><td class="num">${fmtMoney(p.amount)}</td>
-              <td>${p.status !== "pagada" ? `<button type="button" class="btn btn-primary btn-sm" data-pay-cxp="${p.id}">Marcar Pagada</button>` : "✓"}</td>
+              <td>${p.status !== "pagada" ? `<button type="button" class="btn btn-primary btn-sm" data-pay-cxp="${p.id}">Marcar Pagada</button> <button type="button" class="btn btn-dark btn-sm" data-anular-cxp="${p.id}">Anular</button>` : "✓"}</td>
             </tr>`).join("") || `<tr><td colspan="8">Sin cuentas por pagar en ${year}.</td></tr>`}
             <tr><td colspan="6"><strong>Total Pendiente</strong></td><td class="num"><strong>${fmtMoney(totalPayables)}</strong></td><td></td></tr>
           </tbody>
@@ -3091,6 +3165,19 @@ function renderClientModule() {
       renderClientModule();
     });
 
+    container.querySelectorAll("[data-anular-cxp]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const p = state.payables.find((x) => String(x.id) === btn.dataset.anularCxp);
+        if (!p || !confirm(`¿Anular la cuenta por pagar de ${p.vendor} por ${fmtMoney(p.amount)}?`)) return;
+        const r = await sb.from("condo_payables").delete().eq("id", p.id).eq("workspace_id", state.activeWorkspaceId).select();
+        if (r.error || !r.data?.length) { alert("No se anuló: " + (r.error?.message || "sin permiso.")); return; }
+        const gasto = state.expenseEntries.find((x) => x.estado_pago === "Pendiente" && x.numero_comprobante === p.invoice_no && Number(x.total_comprobante) === Number(p.amount));
+        if (gasto) await sb.from("condo_expense_entries").delete().eq("id", gasto.id).eq("workspace_id", state.activeWorkspaceId);
+        addAuditEntry("ANULAR_CXP", "condo_payables", `${p.vendor} · ${fmtMoney(p.amount)}`);
+        await loadWorkspaceData();
+        renderClientModule();
+      });
+    });
     container.querySelectorAll("[data-pay-cxp]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const p = state.payables.find((x) => String(x.id) === btn.dataset.payCxp);
@@ -3352,6 +3439,10 @@ function renderClientModule() {
         alert("Esta matriz ya fue cargada para este año y no se permite volver a cargarla.");
         return;
       }
+      if (freshLock.alreadyLoaded && state.importType !== "units" && /transactions|alicuotas_matrix/.test(state.importType)) {
+        alert("Esta matriz ya fue cargada. Volver a cargarla duplicaría los valores: primero anula los movimientos anteriores en Ingresos y Egresos.");
+        return;
+      }
       const countSaved = state.importPreview.valid.length;
       const debSaved = state.importPreview.totalDebit;
       const credSaved = state.importPreview.totalCredit;
@@ -3494,7 +3585,7 @@ function renderClientModule() {
     const logs = getAuditLog();
     container.innerHTML = `
       <div class="page-header">
-        <h2>Bitácora de Auditoría · ${displayCondoName} (${year})</h2>
+        <h2>Auditoría · ${displayCondoName} (${year})</h2>
         <button type="button" class="btn btn-dark btn-sm" onclick="window.print()">🖨️ Imprimir Auditoría</button>
       </div>
       <div class="panel-box">
@@ -3550,7 +3641,7 @@ function renderClientModule() {
         <p style="margin-top:12px;font-size:12px;color:#64748b;">Estos datos se muestran automáticamente en el encabezado de <strong>Balance y Reportes</strong>.</p>
       </div>`;
 
-    document.getElementById("myAccountForm")?.addEventListener("submit", (e) => {
+    document.getElementById("myAccountForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const updatedProfile = {
         razon_social: document.getElementById("accRazon").value.trim(),
@@ -3560,6 +3651,9 @@ function renderClientModule() {
         administrador: document.getElementById("accAdmin").value.trim(),
         direccion: document.getElementById("accDir").value.trim()
       };
+      const guardado = await sb.rpc("nx_guardar_perfil", { p_ws: state.activeWorkspaceId, p_perfil: updatedProfile });
+      if (guardado.error) { alert("No se guardó: " + guardado.error.message); return; }
+      if (ws) ws.perfil = updatedProfile;
       saveLocalCondoProfile(updatedProfile);
       addAuditEntry("ACTUALIZAR_PERFIL", "condo_profile", `Razón social: ${updatedProfile.razon_social} | RUC: ${updatedProfile.ruc} | Admin: ${updatedProfile.administrador}`);
       alert("Datos del condominio guardados y registrados en auditoría.");
@@ -3567,6 +3661,70 @@ function renderClientModule() {
     });
     return;
   }
+}
+
+function panelAnular(container, yearTx) {
+  const caja = document.createElement("details");
+  caja.className = "panel-box";
+  caja.id = "nxAnular";
+  caja.innerHTML = `<summary style="cursor:pointer;font-weight:700">Corregir un error: anular un movimiento</summary>
+    <p>Anula el movimiento equivocado y vuelve a registrarlo bien. Queda anotado quién lo anuló.</p>
+    <input type="search" placeholder="Buscar por documento, concepto o fecha" style="width:100%;padding:8px">
+    <div class="table-wrap" style="max-height:360px;overflow:auto"><table data-nx="1"><tbody></tbody></table></div>`;
+  const pintar = (q) => {
+    const lista = yearTx.filter((t) => `${t.tx_date} ${t.doc_number} ${t.concept} ${t.detail}`.toLowerCase().includes(q));
+    caja.querySelector("tbody").innerHTML = lista.slice(0, 50).map((t) => `<tr><td>\u00a0${t.tx_date}</td><td>${t.concept || ""}<br><small>${t.detail || ""} ${t.doc_number || ""}</small></td>
+      <td class="num">${Number(t.credit) ? "+" + fmtMoney(t.credit) : "-" + fmtMoney(t.debit)}</td><td><button type="button" class="btn btn-dark btn-sm" data-anular="${t.id}">Anular</button></td></tr>`).join("") || "<tr><td>No hay movimientos.</td></tr>";
+    caja.querySelectorAll("[data-anular]").forEach((b) => (b.onclick = () => anularMovimiento(b, yearTx.find((t) => String(t.id) === b.dataset.anular))));
+  };
+  caja.querySelector("input").oninput = (e) => pintar(e.target.value.toLowerCase());
+  container.appendChild(caja);
+  pintar("");
+}
+
+async function anularMovimiento(boton, t) {
+  const ws = state.activeWorkspaceId;
+  const valor = Number(t.credit || 0) || Number(t.debit || 0);
+  if (state.closures.some((c) => Number(c.fiscal_year) === Number(t.fiscal_year) && c.is_closed)) { alert("Ese año ya está cerrado."); return; }
+  if (!confirm(`¿Anular ${t.concept || "este movimiento"} por ${fmtMoney(valor)}?`)) return;
+  boton.disabled = true;
+  const igual = (a, b) => String(a || "").trim() === String(b || "").trim();
+  const esIngreso = Number(t.credit || 0) > 0;
+  const registro = esIngreso
+    ? state.incomeEntries.find((r) => igual(r.numero_documento, t.doc_number) && Number(r.total_cobrado) === valor && Number(r.fiscal_year) === Number(t.fiscal_year))
+    : state.expenseEntries.find((r) => igual(r.numero_comprobante, t.doc_number) && Number(r.total_comprobante) === valor);
+
+  const borrado = await sb.from("condo_transactions").delete().eq("id", t.id).eq("workspace_id", ws).select();
+  if (borrado.error || !borrado.data?.length) { boton.disabled = false; alert("No se anuló: " + (borrado.error?.message || "sin permiso.")); return; }
+
+  const avisos = [];
+  // rebajar el cobro de la unidad
+  if (esIngreso && /alicuota|alícuota/i.test(`${t.concept} ${t.rubric_sub} ${t.rubric_group} ${t.account_label}`)) {
+    let unidad = registro?.unit_id, [anio, mes] = String(registro?.periodo_facturado || "").split("-").map(Number);
+    if (!unidad) {
+      const codigo = String(t.detail || "").split("_")[0].trim().toUpperCase();
+      unidad = state.units.find((u) => String(u.unit_code).toUpperCase() === codigo)?.id;
+      anio = Number(t.fiscal_year);
+      mes = MONTHS.indexOf(t.month_label) + 1;
+    }
+    const pago = state.alicuotaPayments.find((p) => p.unit_id === unidad && Number(p.fiscal_year) === anio && Number(p.month_num) === mes);
+    if (pago) {
+      const r = await sb.from("condo_alicuota_payments").update({ amount_paid: Math.max(0, Number((Number(pago.amount_paid) - valor).toFixed(2))) }).eq("id", pago.id).eq("workspace_id", ws);
+      if (r.error) avisos.push(r.error.message);
+    } else avisos.push("No pude identificar la unidad: revisa su cobro en Unidades y Alícuotas.");
+  }
+  // devolver la factura a pendiente
+  if (!esIngreso && t.rubric_sub === "Pago CxP") {
+    const cxp = state.payables.find((p) => p.status === "pagada" && Number(p.amount) === valor && igual(p.invoice_no, t.doc_number));
+    if (cxp) await sb.from("condo_payables").update({ status: "pendiente" }).eq("id", cxp.id).eq("workspace_id", ws);
+  } else if (registro) {
+    const r = await sb.from(esIngreso ? "condo_income_entries" : "condo_expense_entries").delete().eq("id", registro.id).eq("workspace_id", ws);
+    if (r.error) avisos.push(r.error.message);
+  }
+  addAuditEntry("ANULAR_MOVIMIENTO", "condo_transactions", `${t.tx_date} · ${t.concept} · ${fmtMoney(valor)}`);
+  if (avisos.length) alert("Movimiento anulado. Atención: " + avisos.join(" "));
+  await loadWorkspaceData();
+  renderClientModule();
 }
 
 async function loadAdminLicenses() {
