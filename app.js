@@ -1811,7 +1811,7 @@ function renderClientModule() {
           <label>Forma Pago <select id="incFormaPago"><option>Transferencia</option><option>Depósito</option><option>Efectivo</option><option>Cheque</option><option>Cruce con proveedor</option></select></label>
           <label>Banco Destino <select id="incBanco">${bankAccounts.map(a=>`<option value="${a.code} ${a.name}">${a.code} · ${a.name}</option>`).join("")}</select></label>
           <label>Ref. Bancaria <input type="text" id="incRefBanco" /></label>
-          <label>Comprobante Adjunto (URL) <input type="text" id="incAdjunto" /></label>
+          <label>Comprobante (PDF o foto) <input type="file" id="incAdjunto" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" /></label>
           <label>Estado Cobro <select id="incEstado"><option>Pagado</option><option>Pendiente</option><option>Abono Parcial</option><option>Anulado</option></select></label>
           <label>Glosa / Observaciones <input type="text" id="incGlosa" required /></label>
           <button type="submit" class="btn btn-success">Guardar Ingreso</button>
@@ -1823,7 +1823,7 @@ function renderClientModule() {
           <thead><tr><th>Fecha Cobro</th><th>Acción</th><th>Unidad / Propietario</th><th>Período</th><th>Tipo / Doc</th><th>Cuenta Contable</th><th>Banco Destino</th><th>Estado</th><th class="num">Total Cobrado</th></tr></thead>
           <tbody>${allIncome.map((r) => `<tr>
             <td>${r.fecha_cobro || r.fecha_emision || "-"}</td>
-            <td><button type="button" class="btn btn-dark btn-sm" data-anular="${r.id}" data-tipo="${r._legacy ? "movimiento" : "ingreso"}">Anular</button></td>
+            <td><button type="button" class="btn btn-dark btn-sm" data-anular="${r.id}" data-tipo="${r._legacy ? "movimiento" : "ingreso"}">Anular</button>${botonVer(r)}</td>
             <td><strong>${r.unit_code || "-"}</strong> · ${r.owner_name || ""}</td>
             <td>${r.periodo_facturado || "-"}</td>
             <td>${r.tipo_ingreso || "-"} · ${r.numero_documento || "-"}</td>
@@ -1861,7 +1861,7 @@ function renderClientModule() {
           <label>Ref. Comprobante Pago <input type="text" id="expRefPago" /></label>
           <label>Estado Pago <select id="expEstado"><option>Pendiente</option><option>Pagado</option><option>Parcial</option><option>Anulado</option></select></label>
           <label>Aprobado Por <input type="text" id="expAprobado" /></label>
-          <label>Archivo Respaldo (URL) <input type="text" id="expRespaldo" /></label>
+          <label>Factura o respaldo (PDF o foto) <input type="file" id="expRespaldo" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" /></label>
           <label>Glosa / Observaciones <input type="text" id="expGlosa" required /></label>
           <button type="submit" class="btn btn-danger">Guardar Gasto y Retenciones</button>
         </form>
@@ -1872,7 +1872,7 @@ function renderClientModule() {
           <thead><tr><th>Fecha Reg.</th><th>Acción</th><th>Proveedor</th><th>Comprobante</th><th>Cuenta Contable</th><th class="num">Total</th><th class="num">Ret. IR</th><th class="num">Ret. IVA</th><th class="num">Neto Pagar</th></tr></thead>
           <tbody>${allExpenses.map((r) => `<tr>
             <td>${r.fecha_registro_contable || r.fecha_emision || "-"}</td>
-            <td><button type="button" class="btn btn-dark btn-sm" data-anular="${r.id}" data-tipo="${r._legacy ? "movimiento" : "gasto"}">Anular</button></td>
+            <td><button type="button" class="btn btn-dark btn-sm" data-anular="${r.id}" data-tipo="${r._legacy ? "movimiento" : "gasto"}">Anular</button>${botonVer(r)}</td>
             <td><strong>${r.nombre_proveedor || "-"}</strong> · ${r.proveedor_id_ruc || ""}</td>
             <td>${r.numero_comprobante || "-"}</td>
             <td>${r.cuenta_contable_gasto || "-"}</td>
@@ -1905,6 +1905,8 @@ function renderClientModule() {
       const cuenta = document.getElementById("incCuenta").value;
       const banco = document.getElementById("incBanco").value;
 
+      const adjunto = await subirComprobante("incAdjunto", fechaCobro);
+      if (adjunto === null) return;
       const payload = {
         workspace_id: state.activeWorkspaceId, fiscal_year: Number(fechaEmision.slice(0, 4)) || year,
         unit_id: sel?.value || null, unit_code: opt?.dataset?.code || "",
@@ -1918,7 +1920,7 @@ function renderClientModule() {
         total_cobrado: totalCobradoRow, saldo_pendiente: saldoPendRow,
         forma_pago: document.getElementById("incFormaPago").value, banco_destino: banco,
         numero_referencia_bancaria: document.getElementById("incRefBanco").value.trim(),
-        comprobante_adjunto: document.getElementById("incAdjunto").value.trim(),
+        comprobante_adjunto: adjunto,
         estado_cobro: estadoCobro, glosa, created_by: state.user.id
       };
       const { error } = await sb.from("condo_income_entries").insert(payload);
@@ -1975,6 +1977,8 @@ function renderClientModule() {
       const cuenta = document.getElementById("expCuenta").value;
       const banco = document.getElementById("expBanco").value;
 
+      const respaldo = await subirComprobante("expRespaldo", fechaReg);
+      if (respaldo === null) return;
       const payload = {
         workspace_id: state.activeWorkspaceId, fiscal_year: Number(fechaReg.slice(0, 4)) || year,
         fecha_emision: fechaEmision, fecha_registro_contable: fechaReg,
@@ -1993,7 +1997,7 @@ function renderClientModule() {
         forma_pago: document.getElementById("expFormaPago").value, banco_origen: banco,
         numero_comprobante_pago: document.getElementById("expRefPago").value.trim(),
         estado_pago: estadoPago, aprobado_por: document.getElementById("expAprobado").value.trim(),
-        archivo_respaldo: document.getElementById("expRespaldo").value.trim(), glosa, created_by: state.user.id
+        archivo_respaldo: respaldo, glosa, created_by: state.user.id
       };
       const { error } = await sb.from("condo_expense_entries").insert(payload);
       if (error) { alert(`Error al guardar gasto: ${error.message}`); return; }
@@ -2020,7 +2024,7 @@ function renderClientModule() {
       await loadWorkspaceData();
       renderClientModule();
     });
-    panelAnulados(container, year);
+    panelAnulados(container, year, activeTab);
     return;
   }
 
@@ -3659,20 +3663,59 @@ function renderClientModule() {
   }
 }
 
-function panelAnulados(container, year) {
+async function subirComprobante(campo, fecha) {
+  const archivo = document.getElementById(campo)?.files?.[0];
+  if (!archivo) return "";
+  if (!["application/pdf", "image/jpeg", "image/png"].includes(archivo.type) || archivo.size > 5 * 1024 * 1024) {
+    alert("El comprobante debe ser PDF, JPG o PNG y pesar máximo 5 MB.");
+    return null;
+  }
+  const boton = document.getElementById(campo).form.querySelector('button[type="submit"]');
+  boton.disabled = true;
+  const nombre = archivo.name.normalize("NFD").replace(/[^A-Za-z0-9._-]+/g, "_").slice(-80);
+  const ruta = `${state.activeWorkspaceId}/${String(fecha).slice(0, 4)}/${Date.now()}-${nombre}`;
+  const { error } = await sb.storage.from("comprobantes").upload(ruta, archivo);
+  boton.disabled = false;
+  if (error) { alert(`No se pudo subir el comprobante, así que no se guardó el registro: ${error.message}`); return null; }
+  return ruta;
+}
+
+function botonVer(r) {
+  const ruta = r.comprobante_adjunto || r.archivo_respaldo;
+  return ruta ? ` <button type="button" class="btn btn-primary btn-sm" data-ver="${ruta}">Ver</button>` : "";
+}
+
+async function verComprobante(ruta) {
+  const ventana = window.open("", "_blank");
+  if (!ventana) { alert("Permite las ventanas emergentes para ver el comprobante."); return; }
+  ventana.opener = null;
+  if (/^https:\/\//i.test(ruta)) { ventana.location = ruta; return; }
+  const { data, error } = await sb.storage.from("comprobantes").createSignedUrl(ruta, 300);
+  if (error) { ventana.close(); alert(`No se pudo abrir: ${error.message}`); return; }
+  ventana.location = data.signedUrl;
+}
+
+function panelAnulados(container, year, pestana) {
+  const esIngreso = pestana !== "GASTOS";
   container.querySelectorAll("[data-anular]").forEach((b) => (b.onclick = () => anular(b, b.dataset.tipo, b.dataset.anular)));
-  const lista = (state.anulados || []).filter((r) => Number(r.fiscal_year) === year);
+  const todos = (state.anulados || []).filter((r) => Number(r.fiscal_year) === year);
+  // una anulación marca el registro y su movimiento de banco a la vez: se muestra una sola línea
+  const registros = new Set(todos.filter((r) => r._tipo !== "Movimiento").map((r) => r.anulado_en));
+  const lista = todos.filter((r) => r._tipo === "Movimiento"
+    ? !registros.has(r.anulado_en) && (Number(r.credit) > 0) === esIngreso
+    : r._tipo === (esIngreso ? "Ingreso" : "Gasto"));
   const caja = document.createElement("details");
   caja.className = "panel-box";
   caja.id = "nxAnulados";
-  caja.innerHTML = `<summary style="cursor:pointer;font-weight:700">Registros anulados de ${year} (${lista.length})</summary>
+  caja.innerHTML = `<summary style="cursor:pointer;font-weight:700">${esIngreso ? "Ingresos" : "Gastos"} anulados de ${year} (${lista.length})</summary>
     <p>Quedan como constancia y no suman en ningún saldo.</p>
     <div class="table-wrap" style="max-height:360px;overflow:auto"><table data-nx="1"><thead><tr><th>Tipo</th><th>Detalle</th><th class="num">Valor</th><th>Anulado por</th><th>Motivo</th></tr></thead>
     <tbody>${lista.map((r) => `<tr><td>${r._tipo}</td>
-      <td>${r.glosa || r.concept || r.nombre_proveedor || ""}<br><small>${r.numero_comprobante || r.numero_documento || r.doc_number || ""}</small></td>
+      <td>${r.glosa || r.concept || r.nombre_proveedor || ""}<br><small>${r.numero_comprobante || r.numero_documento || r.doc_number || ""}</small>${botonVer(r)}</td>
       <td class="num"><s>${fmtMoney(r.total_comprobante ?? r.total_cobrado ?? (Number(r.credit) || r.debit))}</s></td>
-      <td>${r.anulado_por || ""}<br><small>${new Date(r.anulado_en).toLocaleDateString("es-EC")}</small></td><td>${r.motivo_anulacion || ""}</td></tr>`).join("") || `<tr><td colspan="5">No hay registros anulados.</td></tr>`}</tbody></table></div>`;
+      <td>${r.anulado_por || ""}<br><small>${new Date(r.anulado_en).toLocaleDateString("es-EC")}</small></td><td>${r.motivo_anulacion || ""}</td></tr>`).join("") || `<tr><td colspan="5">No hay anulados.</td></tr>`}</tbody></table></div>`;
   container.appendChild(caja);
+  container.querySelectorAll("[data-ver]").forEach((b) => (b.onclick = () => verComprobante(b.dataset.ver)));
 }
 
 async function anular(boton, tipo, id) {
