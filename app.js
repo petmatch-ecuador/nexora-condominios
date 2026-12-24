@@ -872,19 +872,23 @@ async function loadWorkspaceData() {
   state.unitYears = uy.data || [];
   state.cashAccounts = cash.data || [];
   state.alicuotaPayments = ali.data || [];
-  state.transactions = tx.data || [];
+  const vivos = (filas) => (filas || []).filter((r) => !r.anulado_en);
+  state.anulados = (tx.data || []).filter((r) => r.anulado_en).map((r) => ({ ...r, _tipo: "Movimiento" }));
+  state.transactions = vivos(tx.data);
   try {
     const [incRes, expRes] = await Promise.all([
       todasLasFilas(() => sb.from("condo_income_entries").select("*").eq("workspace_id", wsId).order("fecha_emision", { ascending: false })),
       todasLasFilas(() => sb.from("condo_expense_entries").select("*").eq("workspace_id", wsId).order("fecha_registro_contable", { ascending: false }))
     ]);
-    state.incomeEntries = incRes.error ? [] : (incRes.data || []);
-    state.expenseEntries = expRes.error ? [] : (expRes.data || []);
+    state.incomeEntries = incRes.error ? [] : vivos(incRes.data);
+    state.expenseEntries = expRes.error ? [] : vivos(expRes.data);
+    state.anulados.push(...(incRes.data || []).filter((r) => r.anulado_en).map((r) => ({ ...r, _tipo: "Ingreso" })),
+      ...(expRes.data || []).filter((r) => r.anulado_en).map((r) => ({ ...r, _tipo: "Gasto" })));
   } catch (_) {
     state.incomeEntries = [];
     state.expenseEntries = [];
   }
-  state.payables = cxp.data || [];
+  state.payables = vivos(cxp.data);
   state.closures = clo.data || [];
   updateLicenseBanner();
 }
@@ -1816,9 +1820,10 @@ function renderClientModule() {
       <div class="panel-box">
         <h3>Listado Exclusivo de INGRESOS (${allIncome.length})</h3>
         <div class="table-wrap"><table>
-          <thead><tr><th>Fecha Cobro</th><th>Unidad / Propietario</th><th>Período</th><th>Tipo / Doc</th><th>Cuenta Contable</th><th>Banco Destino</th><th>Estado</th><th class="num">Total Cobrado</th></tr></thead>
+          <thead><tr><th>Fecha Cobro</th><th>Acción</th><th>Unidad / Propietario</th><th>Período</th><th>Tipo / Doc</th><th>Cuenta Contable</th><th>Banco Destino</th><th>Estado</th><th class="num">Total Cobrado</th></tr></thead>
           <tbody>${allIncome.map((r) => `<tr>
             <td>${r.fecha_cobro || r.fecha_emision || "-"}</td>
+            <td><button type="button" class="btn btn-dark btn-sm" data-anular="${r.id}" data-tipo="${r._legacy ? "movimiento" : "ingreso"}">Anular</button></td>
             <td><strong>${r.unit_code || "-"}</strong> · ${r.owner_name || ""}</td>
             <td>${r.periodo_facturado || "-"}</td>
             <td>${r.tipo_ingreso || "-"} · ${r.numero_documento || "-"}</td>
@@ -1826,7 +1831,7 @@ function renderClientModule() {
             <td>${r.banco_destino || "-"}</td>
             <td>${r.estado_cobro || "Pagado"}</td>
             <td class="num" style="color:#15803d;font-weight:700;">${fmtMoney(r.total_cobrado)}</td>
-          </tr>`).join("") || `<tr><td colspan="8">Sin ingresos registrados.</td></tr>`}</tbody>
+          </tr>`).join("") || `<tr><td colspan="9">Sin ingresos registrados.</td></tr>`}</tbody>
         </table></div>
       </div>` : `
       <div class="panel-box" style="border-left:5px solid #dc2626;">
@@ -1864,9 +1869,10 @@ function renderClientModule() {
       <div class="panel-box">
         <h3>Listado Exclusivo de GASTOS (${allExpenses.length})</h3>
         <div class="table-wrap"><table>
-          <thead><tr><th>Fecha Reg.</th><th>Proveedor</th><th>Comprobante</th><th>Cuenta Contable</th><th class="num">Total</th><th class="num">Ret. IR</th><th class="num">Ret. IVA</th><th class="num">Neto Pagar</th></tr></thead>
+          <thead><tr><th>Fecha Reg.</th><th>Acción</th><th>Proveedor</th><th>Comprobante</th><th>Cuenta Contable</th><th class="num">Total</th><th class="num">Ret. IR</th><th class="num">Ret. IVA</th><th class="num">Neto Pagar</th></tr></thead>
           <tbody>${allExpenses.map((r) => `<tr>
             <td>${r.fecha_registro_contable || r.fecha_emision || "-"}</td>
+            <td><button type="button" class="btn btn-dark btn-sm" data-anular="${r.id}" data-tipo="${r._legacy ? "movimiento" : "gasto"}">Anular</button></td>
             <td><strong>${r.nombre_proveedor || "-"}</strong> · ${r.proveedor_id_ruc || ""}</td>
             <td>${r.numero_comprobante || "-"}</td>
             <td>${r.cuenta_contable_gasto || "-"}</td>
@@ -1874,7 +1880,7 @@ function renderClientModule() {
             <td class="num">${fmtMoney(r.valor_retencion_renta)}</td>
             <td class="num">${fmtMoney(r.valor_retencion_iva)}</td>
             <td class="num"><strong>${fmtMoney(r.valor_neto_pagar)}</strong></td>
-          </tr>`).join("") || `<tr><td colspan="8">Sin gastos registrados.</td></tr>`}</tbody>
+          </tr>`).join("") || `<tr><td colspan="9">Sin gastos registrados.</td></tr>`}</tbody>
         </table></div>
       </div>`}`;
 
@@ -1919,7 +1925,7 @@ function renderClientModule() {
       if (error) { alert(`Error al guardar ingreso: ${error.message}`); return; }
       if (estadoCobro !== "Anulado" && totalCobradoRow > 0) {
         const dt = new Date(`${fechaCobro}T12:00:00`);
-        await sb.from("condo_transactions").insert({
+        const rt = await sb.from("condo_transactions").insert({
           workspace_id: state.activeWorkspaceId, created_by: state.user.id, tx_date: fechaCobro,
           month_label: MONTHS[dt.getMonth()] || "ENERO", fiscal_year: Number(fechaCobro.slice(0, 4)) || year,
           category: "INGRESOS", rubric_group: cuenta, rubric_sub: payload.tipo_ingreso,
@@ -1927,6 +1933,7 @@ function renderClientModule() {
           detail: `${payload.owner_name || payload.owner_id_ruc} · ${payload.forma_pago}`,
           doc_number: docNum, debit: 0, credit: totalCobradoRow
         });
+        if (rt.error) alert(`Ingreso guardado, pero no entró al banco: ${rt.error.message}. Anúlalo y vuelve a registrarlo.`);
       }
       if (estadoCobro !== "Anulado" && totalCobradoRow > 0 && payload.unit_id && payload.tipo_ingreso === "Alícuota Ordinaria") {
         const [anio, mes] = String(payload.periodo_facturado || "").split("-").map(Number);
@@ -1999,7 +2006,7 @@ function renderClientModule() {
         if (rp.error) alert(`Gasto guardado, pero no la cuenta por pagar: ${rp.error.message}`);
       } else if (estadoPago !== "Anulado" && totalComp > 0) {
         const dt = new Date(`${fechaReg}T12:00:00`);
-        await sb.from("condo_transactions").insert({
+        const rt = await sb.from("condo_transactions").insert({
           workspace_id: state.activeWorkspaceId, created_by: state.user.id, tx_date: fechaReg,
           month_label: MONTHS[dt.getMonth()] || "ENERO", fiscal_year: Number(fechaReg.slice(0, 4)) || year,
           category: "GASTOS", rubric_group: cuenta, rubric_sub: payload.categoria_gasto_condominio,
@@ -2007,12 +2014,13 @@ function renderClientModule() {
           detail: `${provNombre} · Ret IR ${fmtMoney(retRenta)} · Ret IVA ${fmtMoney(retIva)}`,
           doc_number: numComp, debit: totalComp, credit: 0
         });
+        if (rt.error) alert(`Gasto guardado, pero no salió del banco: ${rt.error.message}. Anúlalo y vuelve a registrarlo.`);
       }
       addAuditEntry("REGISTRAR_GASTO", "condo_expense_entries", `${numComp} · Total ${fmtMoney(totalComp)} · Neto ${fmtMoney(netoPagar)}`);
       await loadWorkspaceData();
       renderClientModule();
     });
-    panelAnular(container, yearTx);
+    panelAnulados(container, year);
     return;
   }
 
@@ -3165,19 +3173,7 @@ function renderClientModule() {
       renderClientModule();
     });
 
-    container.querySelectorAll("[data-anular-cxp]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const p = state.payables.find((x) => String(x.id) === btn.dataset.anularCxp);
-        if (!p || !confirm(`¿Anular la cuenta por pagar de ${p.vendor} por ${fmtMoney(p.amount)}?`)) return;
-        const r = await sb.from("condo_payables").delete().eq("id", p.id).eq("workspace_id", state.activeWorkspaceId).select();
-        if (r.error || !r.data?.length) { alert("No se anuló: " + (r.error?.message || "sin permiso.")); return; }
-        const gasto = state.expenseEntries.find((x) => x.estado_pago === "Pendiente" && x.numero_comprobante === p.invoice_no && Number(x.total_comprobante) === Number(p.amount));
-        if (gasto) await sb.from("condo_expense_entries").delete().eq("id", gasto.id).eq("workspace_id", state.activeWorkspaceId);
-        addAuditEntry("ANULAR_CXP", "condo_payables", `${p.vendor} · ${fmtMoney(p.amount)}`);
-        await loadWorkspaceData();
-        renderClientModule();
-      });
-    });
+    container.querySelectorAll("[data-anular-cxp]").forEach((btn) => (btn.onclick = () => anular(btn, "cxp", btn.dataset.anularCxp)));
     container.querySelectorAll("[data-pay-cxp]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const p = state.payables.find((x) => String(x.id) === btn.dataset.payCxp);
@@ -3663,66 +3659,31 @@ function renderClientModule() {
   }
 }
 
-function panelAnular(container, yearTx) {
+function panelAnulados(container, year) {
+  container.querySelectorAll("[data-anular]").forEach((b) => (b.onclick = () => anular(b, b.dataset.tipo, b.dataset.anular)));
+  const lista = (state.anulados || []).filter((r) => Number(r.fiscal_year) === year);
   const caja = document.createElement("details");
   caja.className = "panel-box";
-  caja.id = "nxAnular";
-  caja.innerHTML = `<summary style="cursor:pointer;font-weight:700">Corregir un error: anular un movimiento</summary>
-    <p>Anula el movimiento equivocado y vuelve a registrarlo bien. Queda anotado quién lo anuló.</p>
-    <input type="search" placeholder="Buscar por documento, concepto o fecha" style="width:100%;padding:8px">
-    <div class="table-wrap" style="max-height:360px;overflow:auto"><table data-nx="1"><tbody></tbody></table></div>`;
-  const pintar = (q) => {
-    const lista = yearTx.filter((t) => `${t.tx_date} ${t.doc_number} ${t.concept} ${t.detail}`.toLowerCase().includes(q));
-    caja.querySelector("tbody").innerHTML = lista.slice(0, 50).map((t) => `<tr><td>\u00a0${t.tx_date}</td><td>${t.concept || ""}<br><small>${t.detail || ""} ${t.doc_number || ""}</small></td>
-      <td class="num">${Number(t.credit) ? "+" + fmtMoney(t.credit) : "-" + fmtMoney(t.debit)}</td><td><button type="button" class="btn btn-dark btn-sm" data-anular="${t.id}">Anular</button></td></tr>`).join("") || "<tr><td>No hay movimientos.</td></tr>";
-    caja.querySelectorAll("[data-anular]").forEach((b) => (b.onclick = () => anularMovimiento(b, yearTx.find((t) => String(t.id) === b.dataset.anular))));
-  };
-  caja.querySelector("input").oninput = (e) => pintar(e.target.value.toLowerCase());
+  caja.id = "nxAnulados";
+  caja.innerHTML = `<summary style="cursor:pointer;font-weight:700">Registros anulados de ${year} (${lista.length})</summary>
+    <p>Quedan como constancia y no suman en ningún saldo.</p>
+    <div class="table-wrap" style="max-height:360px;overflow:auto"><table data-nx="1"><thead><tr><th>Tipo</th><th>Detalle</th><th class="num">Valor</th><th>Anulado por</th><th>Motivo</th></tr></thead>
+    <tbody>${lista.map((r) => `<tr><td>${r._tipo}</td>
+      <td>${r.glosa || r.concept || r.nombre_proveedor || ""}<br><small>${r.numero_comprobante || r.numero_documento || r.doc_number || ""}</small></td>
+      <td class="num"><s>${fmtMoney(r.total_comprobante ?? r.total_cobrado ?? (Number(r.credit) || r.debit))}</s></td>
+      <td>${r.anulado_por || ""}<br><small>${new Date(r.anulado_en).toLocaleDateString("es-EC")}</small></td><td>${r.motivo_anulacion || ""}</td></tr>`).join("") || `<tr><td colspan="5">No hay registros anulados.</td></tr>`}</tbody></table></div>`;
   container.appendChild(caja);
-  pintar("");
 }
 
-async function anularMovimiento(boton, t) {
-  const ws = state.activeWorkspaceId;
-  const valor = Number(t.credit || 0) || Number(t.debit || 0);
-  if (state.closures.some((c) => Number(c.fiscal_year) === Number(t.fiscal_year) && c.is_closed)) { alert("Ese año ya está cerrado."); return; }
-  if (!confirm(`¿Anular ${t.concept || "este movimiento"} por ${fmtMoney(valor)}?`)) return;
+async function anular(boton, tipo, id) {
+  const motivo = prompt("Vas a ANULAR este registro. No se borra: queda como constancia.\nEscribe el motivo:");
+  if (motivo === null) return;
+  if (!motivo.trim()) { alert("Debes escribir el motivo."); return; }
   boton.disabled = true;
-  const igual = (a, b) => String(a || "").trim() === String(b || "").trim();
-  const esIngreso = Number(t.credit || 0) > 0;
-  const registro = esIngreso
-    ? state.incomeEntries.find((r) => igual(r.numero_documento, t.doc_number) && Number(r.total_cobrado) === valor && Number(r.fiscal_year) === Number(t.fiscal_year))
-    : state.expenseEntries.find((r) => igual(r.numero_comprobante, t.doc_number) && Number(r.total_comprobante) === valor);
-
-  const borrado = await sb.from("condo_transactions").delete().eq("id", t.id).eq("workspace_id", ws).select();
-  if (borrado.error || !borrado.data?.length) { boton.disabled = false; alert("No se anuló: " + (borrado.error?.message || "sin permiso.")); return; }
-
-  const avisos = [];
-  // rebajar el cobro de la unidad
-  if (esIngreso && /alicuota|alícuota/i.test(`${t.concept} ${t.rubric_sub} ${t.rubric_group} ${t.account_label}`)) {
-    let unidad = registro?.unit_id, [anio, mes] = String(registro?.periodo_facturado || "").split("-").map(Number);
-    if (!unidad) {
-      const codigo = String(t.detail || "").split("_")[0].trim().toUpperCase();
-      unidad = state.units.find((u) => String(u.unit_code).toUpperCase() === codigo)?.id;
-      anio = Number(t.fiscal_year);
-      mes = MONTHS.indexOf(t.month_label) + 1;
-    }
-    const pago = state.alicuotaPayments.find((p) => p.unit_id === unidad && Number(p.fiscal_year) === anio && Number(p.month_num) === mes);
-    if (pago) {
-      const r = await sb.from("condo_alicuota_payments").update({ amount_paid: Math.max(0, Number((Number(pago.amount_paid) - valor).toFixed(2))) }).eq("id", pago.id).eq("workspace_id", ws);
-      if (r.error) avisos.push(r.error.message);
-    } else avisos.push("No pude identificar la unidad: revisa su cobro en Unidades y Alícuotas.");
-  }
-  // devolver la factura a pendiente
-  if (!esIngreso && t.rubric_sub === "Pago CxP") {
-    const cxp = state.payables.find((p) => p.status === "pagada" && Number(p.amount) === valor && igual(p.invoice_no, t.doc_number));
-    if (cxp) await sb.from("condo_payables").update({ status: "pendiente" }).eq("id", cxp.id).eq("workspace_id", ws);
-  } else if (registro) {
-    const r = await sb.from(esIngreso ? "condo_income_entries" : "condo_expense_entries").delete().eq("id", registro.id).eq("workspace_id", ws);
-    if (r.error) avisos.push(r.error.message);
-  }
-  addAuditEntry("ANULAR_MOVIMIENTO", "condo_transactions", `${t.tx_date} · ${t.concept} · ${fmtMoney(valor)}`);
-  if (avisos.length) alert("Movimiento anulado. Atención: " + avisos.join(" "));
+  const { data, error } = await sb.rpc("nx_anular", { p_tipo: tipo, p_id: String(id), p_motivo: motivo.trim() });
+  if (error) { boton.disabled = false; alert("No se anuló: " + error.message); return; }
+  addAuditEntry("ANULAR", tipo, motivo.trim());
+  if (data) alert("Anulado. " + data);
   await loadWorkspaceData();
   renderClientModule();
 }
