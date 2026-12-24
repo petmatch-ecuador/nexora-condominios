@@ -194,14 +194,15 @@ const state = {
     { code: "5.1.08", name: "Comisiones y gastos bancarios", type: "GASTO", flow: "EXPENSE" }
   ],
   withholdingRates: {
+    // Resolución NAC-DGERCGC26-00000009, vigente desde el 1 de marzo de 2026
     ir: [
-      { code: "IR_0", label: "0% - Sin retención IR", rate: 0 },
-      { code: "IR_1", label: "1% - Transporte / Energía / Servicios básicos", rate: 0.01 },
-      { code: "IR_1_75", label: "1.75% - Transferencia bienes / suministros", rate: 0.0175 },
-      { code: "IR_2", label: "2% - Servicios mano de obra / seguros", rate: 0.02 },
-      { code: "IR_2_75", label: "2.75% - Mantenimiento / contratistas", rate: 0.0275 },
-      { code: "IR_8", label: "8% - Arrendamiento inmuebles", rate: 0.08 },
-      { code: "IR_10", label: "10% - Honorarios profesionales", rate: 0.10 }
+      { code: "IR_0", label: "0% - Sin retención / RIMPE negocio popular", rate: 0 },
+      { code: "IR_1", label: "1% - Transporte / RIMPE emprendedor", rate: 0.01 },
+      { code: "IR_1_75", label: "1,75% - Bienes en estado natural (comercializador)", rate: 0.0175 },
+      { code: "IR_2", label: "2% - Bienes / energía eléctrica / seguros / construcción", rate: 0.02 },
+      { code: "IR_3", label: "3% - Mano de obra (persona natural) / otros sin tarifa", rate: 0.03 },
+      { code: "IR_5", label: "5% - Servicios profesionales de sociedades / comisiones", rate: 0.05 },
+      { code: "IR_10", label: "10% - Honorarios de personas naturales / arriendos", rate: 0.10 }
     ],
     iva: [
       { code: "IVA_0", label: "0% - Sin retención IVA", rate: 0 },
@@ -923,10 +924,16 @@ function groupByRubric(rows, category) {
   return map;
 }
 
+function cuentaPrincipal(cajas) {
+  return (cajas.find((c) => /banco/i.test(c.account_kind || "")) || cajas[0])?.name || "";
+}
+
 function computeFinancials() {
   const ws = state.workspaces.find((w) => w.id === state.activeWorkspaceId);
   const year = Number(state.fiscalYear);
-  const yearTx = state.transactions.filter((t) => Number(t.fiscal_year) === year);
+  const movimientos = state.transactions.filter((t) => Number(t.fiscal_year) === year);
+  const yearTx = movimientos.filter((t) => (t.category || "") !== "TRANSFERENCIA");
+  const transfers = movimientos.filter((t) => t.category === "TRANSFERENCIA");
   const closure = state.closures.find((c) => Number(c.fiscal_year) === year) || null;
   const yearCash = state.cashAccounts.filter((c) => Number(c.fiscal_year) === year);
 
@@ -937,8 +944,14 @@ function computeFinancials() {
   const totalCredits = yearTx.reduce((a, t) => a + Number(t.credit || 0), 0);
   const totalDebits = yearTx.reduce((a, t) => a + Number(t.debit || 0), 0);
   const currentBankBalance = cashOpening + totalCredits - totalDebits;
-  // con una sola caja/banco, todos los movimientos pertenecen a ella
-  if (yearCash.length === 1) yearCash[0] = { ...yearCash[0], current_balance: Number(currentBankBalance.toFixed(2)) };
+  // saldo de cada cuenta = inicial + sus movimientos (sin cuenta asignada: la cuenta principal)
+  const principal = cuentaPrincipal(yearCash);
+  const nombres = new Set(yearCash.map((c) => c.name));
+  yearCash.forEach((c, i) => {
+    const saldo = movimientos.filter((t) => (nombres.has(t.cuenta_caja) ? t.cuenta_caja : principal) === c.name)
+      .reduce((a, t) => a + Number(t.credit || 0) - Number(t.debit || 0), Number(c.opening_balance || 0));
+    yearCash[i] = { ...c, current_balance: Number(saldo.toFixed(2)) };
+  });
 
   const yearPayables = state.payables.filter((p) => Number(p.fiscal_year) === year);
   const pendingPayables = yearPayables.filter((p) => p.status !== "pagada");
@@ -1026,7 +1039,7 @@ function computeFinancials() {
   });
 
   return {
-    ws, year, yearTx, closure, yearCash, cashOpening, totalCredits, totalDebits,
+    ws, year, yearTx, transfers, closure, yearCash, cashOpening, totalCredits, totalDebits,
     currentBankBalance, yearPayables, pendingPayables, totalPayables,
     cxcRows, totalReceivables, totalAnnualFee, totalPaidAlicuotas, monthlyPortfolio
   };
@@ -1578,8 +1591,8 @@ function renderClientModule() {
       const refNum = document.getElementById("qcRef").value.trim();
       const role = document.getElementById("qcPayerRole").value;
       const payer = document.getElementById("qcPayer").value.trim() || unit.owner_name;
-      const hoy = new Date();
-      const fechaCobro = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`;
+      const fechaCobro = await pedirFecha(year, "Fecha en que se recibió el pago");
+      if (!fechaCobro) return;
       const previo = state.alicuotaPayments.find((p) => p.unit_id === unit.id && Number(p.fiscal_year) === year && Number(p.month_num) === monthNum);
 
       const r1 = await sb.from("condo_alicuota_payments").upsert({
@@ -1606,9 +1619,9 @@ function renderClientModule() {
       if (r2.error) { alert(`Cobro incompleto (ingresos): ${r2.error.message}`); return; }
       const r3 = await sb.from("condo_transactions").insert({
         workspace_id: state.activeWorkspaceId, created_by: state.user.id, tx_date: fechaCobro,
-        month_label: monthName, fiscal_year: year, category: "INGRESOS",
+        month_label: MONTHS[Number(fechaCobro.slice(5, 7)) - 1], fiscal_year: year, category: "INGRESOS",
         rubric_group: "4.1.01 Alícuotas ordinarias", rubric_sub: "Alícuota Ordinaria",
-        account_label: bankAcc, concept: `ALICUOTA ${monthName} · ${unit.unit_code}`,
+        cuenta_caja: bankAcc, account_label: bankAcc, concept: `ALICUOTA ${monthName} · ${unit.unit_code}`,
         detail: `${unit.owner_name} · ${role}: ${payer} · Ref ${refNum}`, doc_number: refNum, debit: 0, credit: totalCobrado
       });
       if (r3.error) { alert(`Cobro incompleto (banco): ${r3.error.message}`); return; }
@@ -1702,7 +1715,7 @@ function renderClientModule() {
   if (state.activeModule === "accountingFlow") {
     const activeTab = state.incomeExpenseTab === "GASTOS" ? "GASTOS" : "INGRESOS";
     const incomeAccounts = state.chartOfAccounts.filter((a) => a.type === "INGRESO" || a.code === "2.1.05");
-    const expenseAccounts = state.chartOfAccounts.filter((a) => a.type === "GASTO" || a.code === "2.1.05");
+    const expenseAccounts = state.chartOfAccounts.filter((a) => a.type === "GASTO" || a.code === "2.1.05").sort((a, b) => (a.type === "GASTO" ? 0 : 1) - (b.type === "GASTO" ? 0 : 1));
     const bankAccounts = state.chartOfAccounts.filter((a) => a.code.startsWith("1.1."));
 
     const dedicatedIncome = (state.incomeEntries || []).filter((r) => Number(r.fiscal_year) === year);
@@ -1710,11 +1723,14 @@ function renderClientModule() {
     const sinRepetidos = (lista, registros, num, total) => {
       const libres = new Map();
       const clave = (doc, v) => `${String(doc || "").trim()}|${Number(v || 0).toFixed(2)}`;
-      registros.forEach((r) => { const k = clave(r[num], r[total]); libres.set(k, (libres.get(k) || 0) + 1); });
+      const usados = new Set();
       return lista.filter((t) => {
+        if (t.rubric_group === "Retenciones SRI por pagar") return false;
         const k = clave(t.doc_number, Number(t.credit || 0) || t.debit);
-        if (!libres.get(k)) return true;
-        libres.set(k, libres.get(k) - 1);
+        const i = registros.findIndex((r, n) => !usados.has(n) && (clave(r[num], r[total]) === k
+          || (r.valor_neto_pagar !== undefined && clave(r[num], r.valor_neto_pagar) === k)));
+        if (i < 0) return true;
+        usados.add(i);
         return false;
       });
     };
@@ -1812,7 +1828,7 @@ function renderClientModule() {
           <label>Banco Destino <select id="incBanco">${bankAccounts.map(a=>`<option value="${a.code} ${a.name}">${a.code} · ${a.name}</option>`).join("")}</select></label>
           <label>Ref. Bancaria <input type="text" id="incRefBanco" /></label>
           <label>Comprobante (PDF o foto) <input type="file" id="incAdjunto" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" /></label>
-          <label>Estado Cobro <select id="incEstado"><option>Pagado</option><option>Pendiente</option><option>Abono Parcial</option><option>Anulado</option></select></label>
+          <label>Estado Cobro <select id="incEstado"><option>Pagado</option></select></label>
           <label>Glosa / Observaciones <input type="text" id="incGlosa" required /></label>
           <button type="submit" class="btn btn-success">Guardar Ingreso</button>
         </form>
@@ -1859,7 +1875,7 @@ function renderClientModule() {
           <label>Forma Pago <select id="expFormaPago"><option>Transferencia</option><option>Cheque</option><option>Caja chica</option><option>Débito automático (luz/agua)</option></select></label>
           <label>Banco Origen <select id="expBanco">${bankAccounts.map(a=>`<option value="${a.code} ${a.name}">${a.code} · ${a.name}</option>`).join("")}</select></label>
           <label>Ref. Comprobante Pago <input type="text" id="expRefPago" /></label>
-          <label>Estado Pago <select id="expEstado"><option>Pendiente</option><option>Pagado</option><option>Parcial</option><option>Anulado</option></select></label>
+          <label>Estado Pago <select id="expEstado"><option>Pendiente</option><option>Pagado</option></select></label>
           <label>Aprobado Por <input type="text" id="expAprobado" /></label>
           <label>Factura o respaldo (PDF o foto) <input type="file" id="expRespaldo" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" /></label>
           <label>Glosa / Observaciones <input type="text" id="expGlosa" required /></label>
@@ -1905,10 +1921,15 @@ function renderClientModule() {
       const cuenta = document.getElementById("incCuenta").value;
       const banco = document.getElementById("incBanco").value;
 
+      if (!(totalCobradoRow > 0)) { alert("El total cobrado debe ser mayor a 0."); return; }
+      if (document.getElementById("incTipo").value === "Alícuota Ordinaria" && document.getElementById("incPeriod").value.slice(0, 4) !== fechaCobro.slice(0, 4)) {
+        alert(`El Período debe ser un mes de ${fechaCobro.slice(0, 4)}, el año en que entra el dinero. Las deudas de años anteriores ya están incluidas en el saldo de la unidad.`);
+        return;
+      }
       const adjunto = await subirComprobante("incAdjunto", fechaCobro);
       if (adjunto === null) return;
       const payload = {
-        workspace_id: state.activeWorkspaceId, fiscal_year: Number(fechaEmision.slice(0, 4)) || year,
+        workspace_id: state.activeWorkspaceId, fiscal_year: Number(fechaCobro.slice(0, 4)) || year,
         unit_id: sel?.value || null, unit_code: opt?.dataset?.code || "",
         alicuota_porcentaje: parseFloat(document.getElementById("incAlicuota").value || "0"),
         owner_id_ruc: document.getElementById("incOwnerId").value.trim(),
@@ -1931,7 +1952,7 @@ function renderClientModule() {
           workspace_id: state.activeWorkspaceId, created_by: state.user.id, tx_date: fechaCobro,
           month_label: MONTHS[dt.getMonth()] || "ENERO", fiscal_year: Number(fechaCobro.slice(0, 4)) || year,
           category: "INGRESOS", rubric_group: cuenta, rubric_sub: payload.tipo_ingreso,
-          account_label: banco, concept: `${payload.unit_code || ""} ${glosa}`.trim(),
+          cuenta_caja: banco, account_label: banco, concept: `${payload.unit_code || ""} ${glosa}`.trim(),
           detail: `${payload.owner_name || payload.owner_id_ruc} · ${payload.forma_pago}`,
           doc_number: docNum, debit: 0, credit: totalCobradoRow
         });
@@ -1977,6 +1998,8 @@ function renderClientModule() {
       const cuenta = document.getElementById("expCuenta").value;
       const banco = document.getElementById("expBanco").value;
 
+      if (!(totalComp > 0) || netoPagar < 0) { alert("Revisa los valores: el total del gasto debe ser mayor a 0."); return; }
+      const retenido = Number((retRenta + retIva).toFixed(2));
       const respaldo = await subirComprobante("expRespaldo", fechaReg);
       if (respaldo === null) return;
       const payload = {
@@ -1999,24 +2022,33 @@ function renderClientModule() {
         estado_pago: estadoPago, aprobado_por: document.getElementById("expAprobado").value.trim(),
         archivo_respaldo: respaldo, glosa, created_by: state.user.id
       };
-      const { error } = await sb.from("condo_expense_entries").insert(payload);
+      const { data: creado, error } = await sb.from("condo_expense_entries").insert(payload).select("id").single();
       if (error) { alert(`Error al guardar gasto: ${error.message}`); return; }
-      if (estadoPago === "Pendiente" && totalComp > 0) {
+      const gastoId = String(creado?.id ?? "");
+      if (retenido > 0) {
+        const rr = await sb.from("condo_payables").insert({
+          workspace_id: state.activeWorkspaceId, fiscal_year: Number(fechaReg.slice(0, 4)), tx_date: fechaReg,
+          vendor: "SRI", rubro: "Retenciones SRI por pagar", invoice_no: payload.numero_comprobante,
+          detail: `Retención a ${provNombre}`, amount: retenido, status: "pendiente", gasto_id: gastoId
+        });
+        if (rr.error) alert(`Gasto guardado, pero no la retención por pagar: ${rr.error.message}`);
+      }
+      if (estadoPago === "Pendiente" && netoPagar > 0) {
         const rp = await sb.from("condo_payables").insert({
           workspace_id: state.activeWorkspaceId, fiscal_year: Number(fechaReg.slice(0, 4)), tx_date: fechaReg,
           vendor: payload.nombre_proveedor, rubro: payload.cuenta_contable_gasto, invoice_no: payload.numero_comprobante,
-          detail: payload.glosa, amount: totalComp, status: "pendiente"
+          detail: payload.glosa, amount: netoPagar, status: "pendiente", gasto_id: gastoId
         });
         if (rp.error) alert(`Gasto guardado, pero no la cuenta por pagar: ${rp.error.message}`);
-      } else if (estadoPago !== "Anulado" && totalComp > 0) {
+      } else if (estadoPago === "Pagado" && netoPagar > 0) {
         const dt = new Date(`${fechaReg}T12:00:00`);
         const rt = await sb.from("condo_transactions").insert({
           workspace_id: state.activeWorkspaceId, created_by: state.user.id, tx_date: fechaReg,
           month_label: MONTHS[dt.getMonth()] || "ENERO", fiscal_year: Number(fechaReg.slice(0, 4)) || year,
           category: "GASTOS", rubric_group: cuenta, rubric_sub: payload.categoria_gasto_condominio,
-          account_label: payload.tipo_fondo_aplicado, concept: glosa,
+          cuenta_caja: banco, account_label: payload.tipo_fondo_aplicado, concept: glosa,
           detail: `${provNombre} · Ret IR ${fmtMoney(retRenta)} · Ret IVA ${fmtMoney(retIva)}`,
-          doc_number: numComp, debit: totalComp, credit: 0
+          doc_number: numComp, debit: netoPagar, credit: 0, gasto_id: gastoId
         });
         if (rt.error) alert(`Gasto guardado, pero no salió del banco: ${rt.error.message}. Anúlalo y vuelve a registrarlo.`);
       }
@@ -3152,7 +3184,7 @@ function renderClientModule() {
             ${yearPayables.map((p) => `<tr>
               <td>${p.tx_date}</td><td><strong>${p.vendor}</strong></td><td>${p.rubro}</td><td>${p.invoice_no || "-"}</td><td>${p.detail || "-"}</td>
               <td>${p.status}</td><td class="num">${fmtMoney(p.amount)}</td>
-              <td>${p.status !== "pagada" ? `<button type="button" class="btn btn-primary btn-sm" data-pay-cxp="${p.id}">Marcar Pagada</button> <button type="button" class="btn btn-dark btn-sm" data-anular-cxp="${p.id}">Anular</button>` : "✓"}</td>
+              <td>${p.status !== "pagada" ? `<button type="button" class="btn btn-primary btn-sm" data-pay-cxp="${p.id}">Marcar Pagada</button> <button type="button" class="btn btn-dark btn-sm" data-anular-cxp="${p.id}">Anular</button>` : `✓ <button type="button" class="btn btn-dark btn-sm" data-anular-pago="${p.id}">Anular pago</button>`}</td>
             </tr>`).join("") || `<tr><td colspan="8">Sin cuentas por pagar en ${year}.</td></tr>`}
             <tr><td colspan="6"><strong>Total Pendiente</strong></td><td class="num"><strong>${fmtMoney(totalPayables)}</strong></td><td></td></tr>
           </tbody>
@@ -3161,6 +3193,8 @@ function renderClientModule() {
 
     document.getElementById("cxpForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (!document.getElementById("cxpDate").value.startsWith(`${year}-`)) { alert(`La fecha debe ser de ${year}.`); return; }
+      if (!(parseFloat(document.getElementById("cxpAmount").value) > 0)) { alert("El valor debe ser mayor a 0."); return; }
       const { error } = await sb.from("condo_payables").insert({
         workspace_id: state.activeWorkspaceId,
         fiscal_year: year,
@@ -3182,13 +3216,16 @@ function renderClientModule() {
       btn.addEventListener("click", async () => {
         const p = state.payables.find((x) => String(x.id) === btn.dataset.payCxp);
         if (!p || btn.disabled) return;
+        const f = await pedirFecha(year, `Fecha del pago a ${p.vendor}`);
+        if (!f) return;
+        const cajas = fin.yearCash.map((c) => c.name);
+        const cuenta = cajas.length > 1 ? await nxElegir("¿De qué cuenta sale el pago?", cajas) : cajas[0] || "";
+        if (cuenta === null) return;
         btn.disabled = true;
-        const hoy = new Date();
-        const f = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`;
         const eg = await sb.from("condo_transactions").insert({
-          workspace_id: state.activeWorkspaceId, created_by: state.user.id, tx_date: f, month_label: MONTHS[hoy.getMonth()],
-          fiscal_year: hoy.getFullYear(), category: "GASTOS", rubric_group: p.rubro || "Cuentas por pagar", rubric_sub: "Pago CxP",
-          account_label: "Banco", concept: `PAGO ${p.vendor || ""}`, detail: p.detail || "", doc_number: p.invoice_no || "", debit: Number(p.amount), credit: 0
+          workspace_id: state.activeWorkspaceId, created_by: state.user.id, tx_date: f, month_label: MONTHS[Number(f.slice(5, 7)) - 1],
+          fiscal_year: year, category: "GASTOS", rubric_group: p.rubro || "Cuentas por pagar", rubric_sub: "Pago CxP",
+          cuenta_caja: cuenta, account_label: cuenta || "Banco", concept: `PAGO ${p.vendor || ""}`, detail: p.detail || "", doc_number: p.invoice_no || "", debit: Number(p.amount), credit: 0, gasto_id: p.gasto_id || null
         });
         if (eg.error) { btn.disabled = false; alert(eg.error.message); return; }
         const { error } = await sb.from("condo_payables").update({ status: "pagada" }).eq("id", btn.dataset.payCxp).eq("workspace_id", state.activeWorkspaceId);
@@ -3197,6 +3234,13 @@ function renderClientModule() {
         renderClientModule();
       });
     });
+    container.querySelectorAll("[data-anular-pago]").forEach((btn) => (btn.onclick = () => {
+      const p = state.payables.find((x) => String(x.id) === btn.dataset.anularPago);
+      const pago = p && state.transactions.find((t) => t.rubric_sub === "Pago CxP" && Number(t.fiscal_year) === year
+        && Number(t.debit) === Number(p.amount) && String(t.doc_number || "") === String(p.invoice_no || "") && String(t.concept || "").includes(p.vendor || ""));
+      if (!pago) { alert("No se encontró el movimiento de ese pago."); return; }
+      anular(btn, "movimiento", String(pago.id));
+    }));
     return;
   }
 
@@ -3293,7 +3337,7 @@ function renderClientModule() {
       <div class="panel-box">
         <h3>Cuentas por Pagar Pendientes (${year})</h3>
         <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Proveedor / Empleado</th><th>Rubro</th><th>Nro. Factura</th><th>Detalle</th><th class="num">Valor</th></tr></thead><tbody>
-          ${yearPayables.map((p) => `<tr><td>${p.tx_date}</td><td>${p.vendor}</td><td>${p.rubro}</td><td>${p.invoice_no || ""}</td><td>${p.detail || ""}</td><td class="num">${fmtMoney(p.amount)}</td></tr>`).join("")}
+          ${fin.pendingPayables.map((p) => `<tr><td>${p.tx_date}</td><td>${p.vendor}</td><td>${p.rubro}</td><td>${p.invoice_no || ""}</td><td>${p.detail || ""}</td><td class="num">${fmtMoney(p.amount)}</td></tr>`).join("")}
           <tr><td colspan="5"><strong>Total</strong></td><td class="num"><strong>${fmtMoney(totalPayables)}</strong></td></tr>
         </tbody></table></div>
       </div>`;
@@ -3636,6 +3680,7 @@ function renderClientModule() {
           <label>Correo Electrónico <input type="email" id="accEmail" value="${p.correo || state.user?.email || ""}" /></label>
           <label>Administrador / Representante <input type="text" id="accAdmin" value="${p.administrador || ""}" /></label>
           <label>Dirección <input type="text" id="accDir" value="${p.direccion || ""}" placeholder="Av. / Calle / Quito" /></label>
+          <label>¿El condominio es agente de retención? <select id="accRetiene"><option value="NO">No</option><option value="SI" ${p.agente_retencion ? "selected" : ""}>Sí, consta en su RUC</option></select></label>
           <button type="submit" class="btn btn-success">Guardar Datos</button>
         </form>
         <p style="margin-top:12px;font-size:12px;color:#64748b;">Estos datos se muestran automáticamente en el encabezado de <strong>Balance y Reportes</strong>.</p>
@@ -3649,7 +3694,8 @@ function renderClientModule() {
         telefono: document.getElementById("accTel").value.trim(),
         correo: document.getElementById("accEmail").value.trim(),
         administrador: document.getElementById("accAdmin").value.trim(),
-        direccion: document.getElementById("accDir").value.trim()
+        direccion: document.getElementById("accDir").value.trim(),
+        agente_retencion: document.getElementById("accRetiene").value === "SI"
       };
       const guardado = await sb.rpc("nx_guardar_perfil", { p_ws: state.activeWorkspaceId, p_perfil: updatedProfile });
       if (guardado.error) { alert("No se guardó: " + guardado.error.message); return; }
@@ -3661,6 +3707,13 @@ function renderClientModule() {
     });
     return;
   }
+}
+
+async function pedirFecha(year, titulo) {
+  const f = await nxPedir(`${titulo} (año ${year})`, "date");
+  if (f === null) return null;
+  if (!f.startsWith(`${year}-`)) { alert(`La fecha debe ser de ${year}. Si el pago es de otro año, cámbiate a ese año arriba.`); return null; }
+  return f;
 }
 
 async function subirComprobante(campo, fecha) {
