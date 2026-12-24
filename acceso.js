@@ -27,7 +27,7 @@
       const b = document.createElement("button");
       b.type = "button"; b.className = "nx-olvide"; b.textContent = "¿Olvidaste tu clave?";
       b.style.cssText = "display:block;margin:10px auto;background:none;border:0;color:#2563eb;cursor:pointer;text-decoration:underline";
-      b.onclick = () => { const e = prompt("Escribe tu correo"); if (e) enviar(e.trim().toLowerCase(), false); };
+      b.onclick = async () => { const e = await nxPedir("Escribe tu correo"); if (e) enviar(e.trim().toLowerCase(), false); };
       (modal.querySelector("form")?.parentElement || modal.firstElementChild || modal).appendChild(b);
     }
     document.querySelectorAll(".nx-extra [data-q]:not([data-env])").forEach((q) => {

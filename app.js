@@ -1218,7 +1218,7 @@ function validateAndBuildImportPreview(csvText, type, targetYear) {
 
 async function closeCurrentFiscalYearFull() {
   const year = Number(state.fiscalYear);
-  if (!confirm(`¿Cerrar el año ${year} y crear la base completa (cajas, reservas, unidades y saldos) para ${year + 1}?`)) return;
+  if (!await nxConfirmar(`¿Cerrar el año ${year} y crear la base completa (cajas, reservas, unidades y saldos) para ${year + 1}?`)) return;
   const { data, error } = await sb.rpc("close_condo_fiscal_year_full", {
     p_workspace_id: state.activeWorkspaceId,
     p_year: year
@@ -1657,7 +1657,7 @@ function renderClientModule() {
           alert("Esta unidad tiene cobros registrados y no se puede eliminar, para no perder el historial.");
           return;
         }
-        if (!confirm("¿Eliminar esta unidad?")) return;
+        if (!await nxConfirmar("¿Eliminar esta unidad?")) return;
         const { error } = await sb.from("condo_units").delete().eq("id", btn.dataset.delUnit).eq("workspace_id", state.activeWorkspaceId);
         if (error) { alert(error.message); return; }
         await loadWorkspaceData();
@@ -3676,7 +3676,7 @@ function panelAnulados(container, year) {
 }
 
 async function anular(boton, tipo, id) {
-  const motivo = prompt("Vas a ANULAR este registro. No se borra: queda como constancia.\nEscribe el motivo:");
+  const motivo = await nxPedir("Vas a ANULAR este registro. No se borra: queda como constancia.\nEscribe el motivo:");
   if (motivo === null) return;
   if (!motivo.trim()) { alert("Debes escribir el motivo."); return; }
   boton.disabled = true;
